@@ -104,7 +104,7 @@ class Config:
     
     # File types allowed
     ALLOWED_EXTENSIONS = {
-        'txt', 'rtf', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg',
+        'txt', 'rtf', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'vcf',
         'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
         'zip', 'rar', '7z', 'tar', 'gz', 'tgz',
         'mp3', 'mp4', 'avi', 'mkv', 'mov', 'webm',

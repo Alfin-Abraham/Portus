@@ -196,7 +196,7 @@ Portus accepts uploads for the following file categories:
 
 | Category | Extensions |
 |---|---|
-| Documents | `txt`, `rtf`, `pdf`, `doc`, `docx`, `xls`, `xlsx`, `ppt`, `pptx`, `md`, `csv`, `tsv` |
+| Documents | `txt`, `rtf`, `pdf`, `doc`, `docx`, `xls`, `xlsx`, `ppt`, `pptx`, `md`, `csv`, `tsv`, `vcf` |
 | Images | `png`, `jpg`, `jpeg`, `gif`, `webp`, `svg` |
 | Video | `mp4`, `avi`, `mkv`, `mov`, `webm` |
 | Audio | `mp3` |
