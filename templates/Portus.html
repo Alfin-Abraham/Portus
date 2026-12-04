@@ -505,7 +505,7 @@
         // CONFIGURATION & CONSTANTS
         // ------------------------------
         const SESSION_TIMEOUT_MS = 32 * 60 * 1000;
-        const WARNING_BEFORE_EXPIRY_MS = 5 * 60 * 1000;
+        const WARNING_BEFORE_EXPIRY_MS = 6 * 60 * 1000;
         const BACKOFF_INTERVALS = [3000, 5000, 10000, 20000, 30000];
         const CHUNK_UPLOAD_SIZE = 3 * 1024 * 1024;
         // ------------------------------
@@ -566,6 +566,7 @@
         let selectedFilesArray = [];
         let uploadController = null;
         let pendingDeleteFilename = null;
+        let currentUploadId = null; // Store current chunked upload session for clean abort
         // ------------------------------
         // APPLICATION STATE - FILE POLLING & CHANGE DETECTION
         // ------------------------------
@@ -1486,6 +1487,7 @@
                     uploadStatus.textContent = '';
                     isUploading = false;
                     uploadController = null;
+                    currentUploadId = null;
                     displaySelectedFiles();
                     try {
                         releaseWakeLockIfIdle();
@@ -1502,6 +1504,15 @@
                     try {
                         uploadController.abort();
                     } catch (e) {}
+                }
+                if (currentUploadId) {
+                    fetch('/cancel-upload', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ upload_id: currentUploadId }),
+                        credentials: 'same-origin'
+                    }).catch(() => {});
+                    currentUploadId = null;
                 }
             };
             try {
@@ -1560,6 +1571,7 @@
                     }
                     const initData = await initRes.json();
                     const uploadId = initData.upload_id;
+                    currentUploadId = uploadId;
                     if (!uploadId) {
                         showMessage('Upload initialization failed: missing upload_id', 'warning');
                         finishUpload();
@@ -1972,88 +1984,18 @@
         function getFileIcon(filename) {
             const ext = filename.split('.').pop().toLowerCase();
             const icons = {
-                // Documents
-                pdf: '📕',
-                doc: '📝',
-                docx: '📝',
-                txt: '⌨️',
-                rtf: '⌨️',
-                md: '📓',
-                srt: '⌨️',
-                // Images
-                png: '🖼️',
-                jpg: '🖼️',
-                jpeg: '🖼️',
-                gif: '🖼️',
-                webp: '🖼️',
-                svg: '🖼️',
-                // Video & subtitles
-                mp4: '🎬',
-                avi: '🎬',
-                mkv: '🎬',
-                mov: '🎬',
-                webm: '🎬',
-                // Audio
-                mp3: '🎧',
-                wav: '🎧',
-                flac: '🎧',
-                // Archives
-                zip: '📦',
-                rar: '📦',
-                '7z': '📦',
-                tar: '📦',
-                gz: '📦',
-                tgz: '📦',
-                // Code & scripts
-                py: '🐍',
-                js: '🟨',
-                ts: '📜',
-                html: '🌐',
-                css: '✨',
-                c: '💻',
-                h: '💻',
-                cpp: '💻',
-                cs: '💻',
-                php: '💻',
-                rb: '💻',
-                go: '💻',
-                swift: '💻',
-                sh: '💻',
-                java: '💻',
-                // Data / spreadsheets / BI files
-                xls: '📊',
-                xlsx: '📊',
-                csv: '📊',
-                tsv: '📊',
-                parquet: '🔟',
-                pbix: '📊',
-                pbit: '📊',
-                pbip: '📊',
-                twbx: '📊',
-                twb: '📊',
-                hyper: '📊',
-                tds: '📊',
-                // Databases
-                db: '🗄️',
-                sqlite: '🗄️',
-                sqlite3: '🗄️',
-                mdb: '🗄️',
-                accdb: '🗄️',
-                mdf: '🗄️',
-                ldf: '🗄️',
-                frm: '🗄️',
-                ibd: '🗄️',
-                myd: '🗄️',
-                myi: '🗄️',
-                // Structured data / config
-                json: '📋',
-                bson: '🍃',
-                yml: '⚙️',
-                yaml: '⚙️',
-                xml: '🧾',
-                mobileconfig: '⚙️',
-                // Executables
-                exe: '🖥️'
+                pdf: '📕', doc: '📝', docx: '📝', txt: '⌨️', rtf: '⌨️', md: '📓', srt: '⌨️',
+                png: '🖼️', jpg: '🖼️', jpeg: '🖼️', gif: '🖼️', webp: '🖼️', svg: '🖼️',
+                mp4: '🎬', avi: '🎬', mkv: '🎬', mov: '🎬', webm: '🎬',
+                mp3: '🎧', wav: '🎧', flac: '🎧',
+                zip: '📦', rar: '📦', '7z': '📦', tar: '📦', gz: '📦', tgz: '📦',
+                py: '🐍', js: '🟨', ts: '📜', html: '🌐', css: '✨', c: '💻', h: '💻', cpp: '💻',
+                cs: '💻', php: '💻', rb: '💻', go: '💻', swift: '💻', sh: '💻', java: '💻',
+                xls: '📊', xlsx: '📊', csv: '📊', tsv: '📊', parquet: '🔟', pbix: '📊', pbit: '📊',
+                pbip: '📊', twbx: '📊', twb: '📊', hyper: '📊', tds: '📊',
+                db: '🗄️', sqlite: '🗄️', sqlite3: '🗄️', mdb: '🗄️', accdb: '🗄️', mdf: '🗄️', ldf: '🗄️',
+                frm: '🗄️', ibd: '🗄️', myd: '🗄️', myi: '🗄️', json: '📋', bson: '🍃', yml: '⚙️',
+                yaml: '⚙️', xml: '🧾', mobileconfig: '⚙️', exe: '🖥️'
             };
             return icons[ext] || '📄';
         }
