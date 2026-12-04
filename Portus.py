@@ -422,17 +422,19 @@ def save_file_with_hash(file_storage, filepath: str, upload_id: str):
         raise e
 
 
-def cleanup_temp_uploads() -> None:
+def cleanup_temp_uploads(shutdown: bool = False) -> None:
     """Removes any temporary upload artifacts from the '.uploads' folder inside the Portus_Dock."""
-    # Close any open file handles first to avoid resource leaks
+    # Close any open file handles first to avoid resource leaks ONLY on shutdown
     with _chunk_uploads_lock:
-        for info in _chunk_uploads.values():
-            fh = info.get('file_handle')
-            if fh:
-                try:
-                    fh.close()
-                except Exception:
-                    pass
+        active_temps = {info['temp_path'] for info in _chunk_uploads.values()}
+        if shutdown:
+            for info in _chunk_uploads.values():
+                fh = info.get('file_handle')
+                if fh:
+                    try:
+                        fh.close()
+                    except Exception:
+                        pass
 
     temp_dir = os.path.abspath(Config.TEMP_UPLOADS_FOLDER)
     try:
@@ -441,6 +443,10 @@ def cleanup_temp_uploads() -> None:
 
         for name in os.listdir(temp_dir):
             full_path = os.path.join(temp_dir, name)
+            # Skip files that belong to currently active uploads!
+            if not shutdown and full_path in active_temps:
+                continue
+            
             try:
                 if os.path.isfile(full_path) or os.path.islink(full_path):
                     os.remove(full_path)
@@ -655,7 +661,7 @@ def close_firewall_port(port: int = Config.PORT) -> None:
 
     # Clean up all partial / in-progress chunked uploads in the directory
     try:
-        cleanup_temp_uploads()
+        cleanup_temp_uploads(shutdown=True)
     except Exception:
         pass
     try:
