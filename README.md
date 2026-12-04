@@ -29,7 +29,7 @@ Portus is a self-hosted, local-network file sharing server built with **FastAPI*
 
 - **HTTPS out of the box** — Generates a private Root CA and a signed server certificate using the `cryptography` library. No third-party CA required.
 - **mDNS service discovery** — Registers itself on your LAN via Zeroconf so devices can reach it at `https://portus.local:6080` without configuring DNS.
-- **PIN authentication** — Simple numeric PIN login loaded from a local `secrets.env` file. Sessions expire automatically after 12 minutes of inactivity.
+- **PIN authentication** — Simple numeric PIN login loaded from a local `secrets.env` file. Client sessions expire automatically after a preset minutes of inactivity.
 - **Resumable chunked uploads** — Large files are transferred in sequential 3 MB chunks with a server-side SHA-256 integrity check on every upload. No file size limit for uploads.
 - **Multi-file uploads** — Upload multiple files in a single request, with up to 3 concurrent uploads enforced server-side.
 - **HTTP range request streaming** — Downloads and inline media playback both support byte-range requests, enabling seek-ahead video/audio streaming in the browser.
@@ -171,7 +171,7 @@ Once the server is running, open a browser on any device connected to the same n
 https://portus.local:6080
 ```
 
-Enter your PIN to authenticate. Your session remains active for **12 minutes** of inactivity before requiring you to log in again.
+Enter your PIN to authenticate. Your session remains active for a **preset amount of time** of inactivity before requiring you to log in again.
 
 > **Self-signed certificate warning:** Browsers will display a security warning on first visit. This is expected for self-signed certificates. You can dismiss it by clicking **"Show Details" → "Visit this website"** (Safari/iOS) or **"Advanced" → "Proceed"** (Chrome/Firefox). To eliminate the warning entirely on iOS, install the `.mobileconfig` profile (see below).
 
@@ -196,7 +196,7 @@ Portus accepts uploads for the following file categories:
 
 | Category | Extensions |
 |---|---|
-| Documents | `txt`, `rtf`, `pdf`, `doc`, `docx`, `xls`, `xlsx`, `ppt`, `pptx`, `md`, `csv`, `tsv`, `vcf` |
+| Documents | `txt`, `rtf`, `srt`, `pdf`, `doc`, `docx`, `xls`, `xlsx`, `ppt`, `pptx`, `md`, `csv`, `tsv`, `vcf` |
 | Images | `png`, `jpg`, `jpeg`, `gif`, `webp`, `svg` |
 | Video | `mp4`, `avi`, `mkv`, `mov`, `webm` |
 | Audio | `mp3` |
@@ -205,6 +205,7 @@ Portus accepts uploads for the following file categories:
 | Data | `db`, `sqlite`, `sqlite3`, `mdb`, `accdb`, `mdf`, `ldf`, `bson`, `parquet` |
 | BI / Analytics | `pbix`, `pbit`, `pbip`, `twbx`, `twb`, `hyper`, `tds` |
 | Apple | `mobileconfig` |
+| Executables | `exe` |
 
 ---
 
@@ -214,7 +215,7 @@ Portus accepts uploads for the following file categories:
 |---|---|
 | Transport security | TLS via self-signed certificate chain (Root CA → Server cert) |
 | Authentication | Numeric PIN loaded from `secrets.env`, never stored in code |
-| Session management | Server-side sessions with 12-minute inactivity timeout; session secret regenerated on every restart |
+| Session management | Server-side sessions with a preset inactivity timeout limit; session secret regenerated on every restart |
 | File path validation | All paths resolved and verified to be within `Portus_Dock/` before any file operation |
 | Filename sanitisation | Werkzeug `secure_filename` + `..` stripping to prevent directory traversal |
 | File type allowlist | Only explicitly permitted extensions are accepted |
@@ -234,7 +235,7 @@ All constants are defined in the `Config` class in `Portus.py` and the `CertConf
 | Setting | Default | Description |
 |---|---|---|
 | `Config.PORT` | `6080` | Port the server listens on |
-| `Config.SESSION_TIMEOUT_MINUTES` | `12` | Inactivity timeout before session expiry |
+| `Config.SESSION_TIMEOUT_MINUTES` | `32` | Inactivity timeout before session expiry |
 | `Config.MAX_CONTENT_LENGTH` | `5 GB` | Maximum upload file size |
 | `Config.MAX_CONCURRENT_UPLOADS` | `3` | Max simultaneous uploads |
 | `Config.UPLOAD_CHUNK_SIZE` | `3 MB` | Chunk size for streaming uploads |

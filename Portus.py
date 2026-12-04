@@ -103,7 +103,7 @@ class Config:
     
     # File types allowed
     ALLOWED_EXTENSIONS = {
-        'txt', 'rtf', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'vcf',
+        'txt', 'rtf', 'pdf', 'srt', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'vcf',
         'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
         'zip', 'rar', '7z', 'tar', 'gz', 'tgz',
         'mp3', 'mp4', 'avi', 'mkv', 'mov', 'webm',
@@ -112,7 +112,7 @@ class Config:
         'db', 'sqlite', 'sqlite3', 'mdb', 'accdb', 'mdf', 'ldf',
         'frm', 'ibd', 'myd', 'myi', 'csv', 'tsv', 'json', 'bson',
         'parquet', 'md', 'yml', 'yaml', 'pbix', 'pbit', 'pbip',
-        'twbx', 'twb', 'hyper', 'tds'
+        'twbx', 'twb', 'hyper', 'tds', 'exe'
     }
 
     # mDNS
@@ -992,7 +992,8 @@ async def upload_files(
                 continue
 
             if not allowed_file(f.filename):
-                errors.append({'filename': f.filename, 'error': 'File type not supported!'})
+                ext = f.filename.rsplit('.', 1)[1].lower() if '.' in f.filename else 'No extension'
+                errors.append({'filename': f.filename, 'error': f'File type (.{ext}) not supported!'})
                 continue
 
             # Sanitize and handle filename duplicates
@@ -1086,7 +1087,8 @@ async def upload_init(request: Request, session: dict = Depends(auth_required)):
     if total_size <= 0:
         return JSONResponse({'error': 'Invalid size'}, status_code=400)
     if not allowed_file(filename):
-        return JSONResponse({'error': 'File type not allowed!'}, status_code=400)
+        ext = filename.rsplit('.', 1)[1].lower() if '.' in filename else 'No extension'
+        return JSONResponse({'error': f'File type (.{ext}) not allowed!'}, status_code=400)
 
     upload_id = init_chunk_upload(filename, total_size)
     return JSONResponse({'upload_id': upload_id}, status_code=200)
@@ -1204,7 +1206,7 @@ async def list_files(session: dict = Depends(auth_required)):
 
 
 @app.get('/view/{filename}')
-async def view_file(filename: str, request: Request, session: dict = Depends(auth_required)):
+async def view_file(filename: str, request: Request, session: dict = Depends(auth_required_readonly)):
     """Serves a file for inline viewing / video streaming in the browser."""
     filename = sanitize_filename(filename)
     filepath = os.path.join(Config.SHARED_FILES_FOLDER, filename)
@@ -1302,7 +1304,7 @@ async def view_file(filename: str, request: Request, session: dict = Depends(aut
 async def download_file(
     filename: str,
     request: Request,
-    session: dict = Depends(auth_required)
+    session: dict = Depends(auth_required_readonly)
 ):
     """Downloads a file from the Portus_Dock with HTTP range request support."""
     filename = sanitize_filename(filename)
