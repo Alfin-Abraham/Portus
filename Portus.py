@@ -93,8 +93,7 @@ class Config:
     KEY_FILE = os.path.join(CERT_DIR, 'server_key.pem')
 
     # Security
-    MAX_CONTENT_LENGTH = 5 * 1024 * 1024 * 1024  # 5 GB
-    SESSION_TIMEOUT_MINUTES = 12
+    SESSION_TIMEOUT_MINUTES = 32
     PERMANENT_SESSION_LIFETIME = timedelta(hours=10)
 
     # File operations

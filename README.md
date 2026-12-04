@@ -30,7 +30,7 @@ Portus is a self-hosted, local-network file sharing server built with **FastAPI*
 - **HTTPS out of the box** — Generates a private Root CA and a signed server certificate using the `cryptography` library. No third-party CA required.
 - **mDNS service discovery** — Registers itself on your LAN via Zeroconf so devices can reach it at `https://portus.local:6080` without configuring DNS.
 - **PIN authentication** — Simple numeric PIN login loaded from a local `secrets.env` file. Sessions expire automatically after 12 minutes of inactivity.
-- **Resumable chunked uploads** — Large files are transferred in sequential 3 MB chunks with a server-side SHA-256 integrity check on every upload. Supports files up to 5 GB.
+- **Resumable chunked uploads** — Large files are transferred in sequential 3 MB chunks with a server-side SHA-256 integrity check on every upload. No file size limit for uploads.
 - **Multi-file uploads** — Upload multiple files in a single request, with up to 3 concurrent uploads enforced server-side.
 - **HTTP range request streaming** — Downloads and inline media playback both support byte-range requests, enabling seek-ahead video/audio streaming in the browser.
 - **Real-time UI updates** — Server-Sent Events (SSE) push file-list refreshes and server shutdown notices to all connected clients instantly.
@@ -220,7 +220,7 @@ Portus accepts uploads for the following file categories:
 | File type allowlist | Only explicitly permitted extensions are accepted |
 | Upload integrity | Running SHA-256 hash computed during transfer; returned to client on completion |
 | Concurrent uploads | Capped at 3 simultaneous uploads via an asyncio semaphore |
-| Max file size | 5 GB per file |
+| Max file size | Unlimited |
 | Scope | LAN-only; no internet exposure by design |
 
 > Portus is intended for trusted local networks. It is not hardened for exposure to the public internet.
