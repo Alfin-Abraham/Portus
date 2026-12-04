@@ -236,7 +236,7 @@ All constants are defined in the `Config` class in `Portus.py` and the `CertConf
 |---|---|---|
 | `Config.PORT` | `6080` | Port the server listens on |
 | `Config.SESSION_TIMEOUT_MINUTES` | `32` | Inactivity timeout before session expiry |
-| `Config.MAX_CONTENT_LENGTH` | `5 GB` | Maximum upload file size |
+| `Config.MAX_CONTENT_LENGTH` | `Unlimited` | Maximum upload file size |
 | `Config.MAX_CONCURRENT_UPLOADS` | `3` | Max simultaneous uploads |
 | `Config.UPLOAD_CHUNK_SIZE` | `3 MB` | Chunk size for streaming uploads |
 | `Config.DOWNLOAD_CHUNK_SIZE` | `3 MB` | Chunk size for streaming downloads |
