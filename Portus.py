@@ -905,8 +905,10 @@ async def authenticate(request: Request):
             request.session['last_activity'] = datetime.now().isoformat()
             return JSONResponse({'success': True}, status_code=200)
         else:
+            await asyncio.sleep(2)  # Throttles repeated incorrect guesses
             return JSONResponse({'success': False, 'error': 'Invalid PIN'}, status_code=401)
     except (ValueError, TypeError):
+        await asyncio.sleep(2)  # Throttles repeated incorrect guesses
         return JSONResponse({'success': False, 'error': 'Invalid PIN'}, status_code=401)
 
 
