@@ -6,7 +6,9 @@ This script generates:
   A server certificate signed by the Root CA
   An iOS .mobileconfig profile containing the Root CA
 
-All certificates are configured for mDNS (portus.local domain)"""
+All certificates are configured for mDNS (portus.local domain)
+Modernized to use ECDSA (SECP384R1) for robust cryptographic agility and performance.
+"""
 
 # Standard library imports
 import os
@@ -20,7 +22,7 @@ from typing import Optional, Tuple
 from cryptography import x509
 from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.backends import default_backend
 
 # ----------------------------------
@@ -29,10 +31,7 @@ from cryptography.hazmat.backends import default_backend
 
 class CertConfig:
     """Certificate generation configuration."""
-    # Key sizes
-    ROOT_KEY_SIZE = 4096
-    SERVER_KEY_SIZE = 2048
-
+    
     # Validity
     VALIDITY_DAYS = 397
 
@@ -134,17 +133,16 @@ def _build_san_list() -> list:
 
 def generate_root_ca() -> Tuple:
     """
-    Generates a Root CA certificate and private key.
+    Generates a Root CA certificate and private key using ECDSA (SECP384R1).
     Returns: a tuple of (private_key, certificate)
     """
     print("")
     print("-" * 50)
-    print("Generating Root CA private key.")
+    print("Generating Root CA private key (ECDSA SECP384R1).")
     
-    # Generate private key
-    root_key = rsa.generate_private_key(
-        public_exponent=65537,
-        key_size=CertConfig.ROOT_KEY_SIZE,
+    # Generate ECC private key for better performance and cryptographic agility
+    root_key = ec.generate_private_key(
+        ec.SECP384R1(),
         backend=default_backend()
     )
 
@@ -196,7 +194,7 @@ def generate_root_ca() -> Tuple:
     # Sign the certificate
     root_cert = builder.sign(
         private_key=root_key,
-        algorithm=hashes.SHA256(),
+        algorithm=hashes.SHA384(),
         backend=default_backend()
     )
 
@@ -226,7 +224,7 @@ def generate_root_ca() -> Tuple:
 
 def generate_server_cert(root_key, root_cert) -> Tuple:
     """
-    Generates a server certificate signed by the Root CA.
+    Generates a server certificate signed by the Root CA using ECDSA.
     Args:
         root_key: Root CA private key
         root_cert: Root CA certificate 
@@ -234,12 +232,11 @@ def generate_server_cert(root_key, root_cert) -> Tuple:
         A tuple of (server_private_key, server_certificate)
     """
     print("-" * 50)
-    print("Generating server key and certificate signed by Root CA.")
+    print("Generating server key and certificate signed by Root CA (ECDSA SECP384R1).")
     
-    # Generate server private key
-    server_key = rsa.generate_private_key(
-        public_exponent=65537,
-        key_size=CertConfig.SERVER_KEY_SIZE,
+    # Generate server ECC private key
+    server_key = ec.generate_private_key(
+        ec.SECP384R1(),
         backend=default_backend()
     )
 
@@ -263,13 +260,14 @@ def generate_server_cert(root_key, root_cert) -> Tuple:
         x509.SubjectAlternativeName(san_list),
         critical=False
     )
+    # Note: ECC uses digital_signature (key_encipherment is typically for RSA)
     builder = builder.add_extension(
         x509.KeyUsage(
             digital_signature=True,
-            key_encipherment=True,
+            key_encipherment=False,
             content_commitment=False,
             data_encipherment=False,
-            key_agreement=False,
+            key_agreement=True,
             key_cert_sign=False,
             crl_sign=False,
             encipher_only=False,
@@ -310,7 +308,7 @@ def generate_server_cert(root_key, root_cert) -> Tuple:
     # Sign the certificate
     server_cert = builder.sign(
         private_key=root_key,
-        algorithm=hashes.SHA256(),
+        algorithm=hashes.SHA384(),
         backend=default_backend()
     )
 

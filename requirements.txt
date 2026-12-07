@@ -9,3 +9,4 @@ aiofiles==25.1.0
 python-dotenv==1.2.1
 pyOpenSSL==25.3.0
 zeroconf==0.148.0
+httpx==0.29.0

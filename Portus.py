@@ -112,8 +112,16 @@ class Config:
 
 
 load_dotenv('secrets.env')
-VALID_PIN = int(os.getenv('PIN', '0'))
+_env_pin = os.getenv('PIN')
+if not _env_pin or not _env_pin.strip():
+    raise RuntimeError("CRITICAL: PIN environment variable is missing or empty in secrets.env.")
+
+VALID_PIN_STR = str(_env_pin).strip()
 _session_secret_key = secrets.token_hex(32)
+
+# Brute-force protection state (Per IP)
+_auth_lock = threading.Lock()
+_auth_tracking = {} # Maps client_ip -> {'failures': int, 'lockout_until': float}
 
 
 # ------------------------------
@@ -331,17 +339,21 @@ def allowed_file(filename: Optional[str]) -> bool:
 def sanitize_filename(filename: Optional[str]) -> str:
     if filename is None:
         filename = ''
-    filename = secure_filename(filename)
-    filename = filename.replace('..', '')
-    return filename
+    return secure_filename(filename)
 
 
 def validate_file_path(filepath: str) -> bool:
+    """Securely verifies that the resolved filepath resides strictly within the shared folder."""
     if not os.path.exists(filepath) or not os.path.isfile(filepath):
         return False
+    
     allowed_dir = os.path.abspath(Config.SHARED_FILES_FOLDER)
-    file_path = os.path.abspath(filepath)
-    return file_path.startswith(allowed_dir + os.sep) or file_path == allowed_dir
+    target_path = os.path.abspath(filepath)
+    
+    try:
+        return os.path.commonpath([allowed_dir, target_path]) == allowed_dir
+    except ValueError:
+        return False
 
 
 def save_file_with_hash(file_storage, filepath: str, upload_id: str):
@@ -408,7 +420,6 @@ def cleanup_temp_uploads(shutdown: bool = False) -> None:
 
 
 def init_chunk_upload(filename: str, total_size: int) -> str:
-    safe_name = sanitize_filename(filename)
     upload_id = uuid.uuid4().hex
     temp_path = os.path.join(Config.TEMP_UPLOADS_FOLDER, f"{upload_id}.part")
 
@@ -422,7 +433,7 @@ def init_chunk_upload(filename: str, total_size: int) -> str:
 
     with _chunk_uploads_lock:
         _chunk_uploads[upload_id] = {
-            'filename': safe_name,
+            'filename': filename,
             'total_size': int(total_size),
             'temp_path': temp_path,
             'file_handle': fh,
@@ -853,21 +864,54 @@ async def sse_stream():
 
 @app.post('/auth')
 async def authenticate(request: Request):
+    client_ip = request.client.host if request.client else 'unknown'
+    now = time.time()
+    
+    # Check IP-based brute-force lockout
+    with _auth_lock:
+        track = _auth_tracking.setdefault(client_ip, {'failures': 0, 'lockout_until': 0.0})
+        if now < track['lockout_until']:
+            remaining_mins = int((track['lockout_until'] - now) / 60) + 1
+            return JSONResponse({
+                'success': False, 
+                'error': f'Too many failed attempts. Please wait {remaining_mins} minute(s).'
+            }, status_code=429)
+
     try:
         data = await request.json()
-        pin = int(data.get('pin', ''))
+        submitted_pin = str(data.get('pin', '')).strip()
 
-        if pin == VALID_PIN:
+        # Constant-time comparison mitigates timing attacks
+        if secrets.compare_digest(submitted_pin, VALID_PIN_STR):
+            with _auth_lock:
+                _auth_tracking[client_ip] = {'failures': 0, 'lockout_until': 0.0}
+            
             request.session['authenticated'] = True
             request.session['last_activity'] = datetime.now().isoformat()
             return JSONResponse({'success': True}, status_code=200)
         else:
+            with _auth_lock:
+                track['failures'] += 1
+                # Progressive lockout: 5th=1m, 6th=3m, 7th=5m, 8th=10m, 9th+=17m
+                lockout_tiers = {5: 1, 6: 3, 7: 5, 8: 10}
+                lockout_mins = lockout_tiers.get(track['failures'], 17 if track['failures'] >= 9 else 0)
+                if lockout_mins > 0:
+                    track['lockout_until'] = now + (lockout_mins * 60)
+            
+            # Artificial delay as a secondary defense mechanism
             await asyncio.sleep(2)
             return JSONResponse({'success': False, 'error': 'Invalid PIN'}, status_code=401)
-    except (ValueError, TypeError):
+            
+    except Exception:
+        with _auth_lock:
+            track['failures'] += 1
+            lockout_tiers = {5: 1, 6: 3, 7: 5, 8: 10}
+            lockout_mins = lockout_tiers.get(track['failures'], 17 if track['failures'] >= 9 else 0)
+            if lockout_mins > 0:
+                track['lockout_until'] = now + (lockout_mins * 60)
+                
         await asyncio.sleep(2)
         return JSONResponse({'success': False, 'error': 'Invalid PIN'}, status_code=401)
-
 
 @app.get('/check-auth')
 async def check_auth_status(request: Request):
@@ -938,15 +982,19 @@ async def upload_files(
 
     async with _upload_semaphore:
         for f in file:
-            if f.filename == '':
-                continue
-
-            if not allowed_file(f.filename):
-                ext = f.filename.rsplit('.', 1)[1].lower() if '.' in f.filename else 'No extension'
-                errors.append({'filename': f.filename, 'error': f'File type (.{ext}) not supported!'})
+            if not f.filename:
                 continue
 
             filename = sanitize_filename(f.filename)
+            if not filename:
+                errors.append({'filename': f.filename, 'error': 'Invalid filename format'})
+                continue
+
+            if not allowed_file(filename):
+                ext = filename.rsplit('.', 1)[1].lower() if '.' in filename else 'No extension'
+                errors.append({'filename': filename, 'error': f'File type (.{ext}) not supported!'})
+                continue
+
             base_filename = filename
             counter = 1
             while os.path.exists(os.path.join(Config.SHARED_FILES_FOLDER, filename)):
@@ -1025,17 +1073,24 @@ async def upload_init(request: Request, session: dict = Depends(auth_required)):
 
     if not filename:
         return JSONResponse({'error': 'Filename is required'}, status_code=400)
+    
+    # Strictly validate and sanitize the filename before generating an upload ID
+    safe_name = sanitize_filename(filename)
+    if not safe_name:
+        return JSONResponse({'error': 'Invalid filename format'}, status_code=400)
+
     try:
         total_size = int(total_size)
     except (TypeError, ValueError):
         return JSONResponse({'error': 'Invalid size'}, status_code=400)
     if total_size <= 0:
         return JSONResponse({'error': 'Invalid size'}, status_code=400)
-    if not allowed_file(filename):
-        ext = filename.rsplit('.', 1)[1].lower() if '.' in filename else 'No extension'
+        
+    if not allowed_file(safe_name):
+        ext = safe_name.rsplit('.', 1)[1].lower() if '.' in safe_name else 'No extension'
         return JSONResponse({'error': f'File type (.{ext}) not allowed!'}, status_code=400)
 
-    upload_id = await asyncio.to_thread(init_chunk_upload, filename, total_size)
+    upload_id = await asyncio.to_thread(init_chunk_upload, safe_name, total_size)
     return JSONResponse({'upload_id': upload_id}, status_code=200)
 
 
@@ -1050,7 +1105,20 @@ async def upload_chunk_route(
         return JSONResponse({'error': 'upload_id is required'}, status_code=400)
 
     try:
-        chunk_data = await request.body()
+        # Reject obvious oversized payloads immediately using header hints
+        content_length = request.headers.get('content-length')
+        max_allowed_bytes = Config.UPLOAD_CHUNK_SIZE + (1 * 1024 * 1024) # Chunk + 1MB buffer
+        
+        if content_length and int(content_length) > max_allowed_bytes:
+             return JSONResponse({'error': 'Chunk size exceeds maximum allowed'}, status_code=413)
+        
+        # Safely consume stream to prevent memory exhaustion (DoS) attacks
+        chunk_data = b''
+        async for chunk in request.stream():
+            chunk_data += chunk
+            if len(chunk_data) > max_allowed_bytes:
+                return JSONResponse({'error': 'Chunk payload too large'}, status_code=413)
+
         if not chunk_data:
             return JSONResponse({'error': 'Empty chunk'}, status_code=400)
 

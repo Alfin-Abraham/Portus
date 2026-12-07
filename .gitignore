@@ -6,3 +6,7 @@ __pycache__/
 *.pyc
 *.pyo
 .DS_Store
+.vscode/
+.env
+*.log
+verify_portus.py

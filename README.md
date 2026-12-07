@@ -27,10 +27,10 @@ Portus is a self-hosted, local-network file sharing server built with **FastAPI*
 
 ## Features
 
-- **HTTPS out of the box** — Generates a private Root CA and a signed server certificate using the `cryptography` library. No third-party CA required.
+- **HTTPS out of the box** — Generates a private Root CA and a signed server certificate using modern Elliptic Curve Cryptography (ECC SECP384R1) via the `cryptography` library. No third-party CA required.
 - **mDNS service discovery** — Registers itself on your LAN via Zeroconf so devices can reach it at `https://portus.local:6080` without configuring DNS.
-- **PIN authentication** — Simple numeric PIN login loaded from a local `secrets.env` file. Client sessions expire automatically after a preset minutes of inactivity.
-- **Resumable chunked uploads** — Large files are transferred in sequential 3 MB chunks with a server-side SHA-256 integrity check on every upload. No file size limit for uploads.
+- **PIN authentication** — Simple numeric PIN login loaded from a local `secrets.env` file. Includes progressive IP-based brute-force lockouts, timing-attack mitigation, and automatic session expiry.
+- **Resumable chunked uploads** — Large files are transferred in sequential 3 MB chunks with a server-side SHA-256 integrity check on every upload. No file size limit for uploads, protected by memory-safe stream consumption.
 - **Multi-file uploads** — Upload multiple files in a single request, with up to 3 concurrent uploads enforced server-side.
 - **HTTP range request streaming** — Downloads and inline media playback both support byte-range requests, enabling seek-ahead video/audio streaming in the browser.
 - **Real-time UI updates** — Server-Sent Events (SSE) push file-list refreshes and server shutdown notices to all connected clients instantly.
@@ -68,7 +68,7 @@ Portus/
 
 ## Requirements
 
-- Python 3.13
+- Python 3.15.2
 - pip
 
 Dependencies (installed via `requirements.txt`):
@@ -86,6 +86,7 @@ Dependencies (installed via `requirements.txt`):
 | python-dotenv | 1.2.1 |
 | pyOpenSSL | 25.3.0 |
 | zeroconf | 0.148.0 |
+| httpx | 0.29.0 |
 
 ---
 
@@ -213,13 +214,13 @@ Portus accepts uploads for the following file categories:
 
 | Mechanism | Detail |
 |---|---|
-| Transport security | TLS via self-signed certificate chain (Root CA → Server cert) |
-| Authentication | Numeric PIN loaded from `secrets.env`, never stored in code |
+| Transport security | TLS via self-signed ECC (SECP384R1) certificate chain |
+| Authentication | Numeric PIN loaded from `secrets.env`, protected by constant-time comparison and progressive IP-based lockouts |
 | Session management | Server-side sessions with a preset inactivity timeout limit; session secret regenerated on every restart |
-| File path validation | All paths resolved and verified to be within `Portus_Dock/` before any file operation |
-| Filename sanitisation | Werkzeug `secure_filename` + `..` stripping to prevent directory traversal |
-| File type allowlist | Only explicitly permitted extensions are accepted |
+| File path validation | Strict boundary enforcement via `os.path.commonpath` to prevent directory traversal |
+| Filename sanitisation | Werkzeug `secure_filename` + empty-string prevention |
 | Upload integrity | Running SHA-256 hash computed during transfer; returned to client on completion |
+| DoS Protection | Streaming chunk consumption with hard payload limits prevents memory exhaustion |
 | Concurrent uploads | Capped at 3 simultaneous uploads via an asyncio semaphore |
 | Max file size | Unlimited |
 | Scope | LAN-only; no internet exposure by design |
@@ -236,14 +237,11 @@ All constants are defined in the `Config` class in `Portus.py` and the `CertConf
 |---|---|---|
 | `Config.PORT` | `6080` | Port the server listens on |
 | `Config.SESSION_TIMEOUT_MINUTES` | `32` | Inactivity timeout before session expiry |
-| `Config.MAX_CONTENT_LENGTH` | `Unlimited` | Maximum upload file size |
 | `Config.MAX_CONCURRENT_UPLOADS` | `3` | Max simultaneous uploads |
 | `Config.UPLOAD_CHUNK_SIZE` | `3 MB` | Chunk size for streaming uploads |
 | `Config.DOWNLOAD_CHUNK_SIZE` | `3 MB` | Chunk size for streaming downloads |
 | `Config.MDNS_DOMAIN` | `portus.local` | mDNS hostname advertised on the LAN (.local in hostname required) |
 | `CertConfig.VALIDITY_DAYS` | `397` | Certificate validity period in days |
-| `CertConfig.ROOT_KEY_SIZE` | `4096` | Root CA RSA key size (bits) |
-| `CertConfig.SERVER_KEY_SIZE` | `2048` | Server RSA key size (bits) |
 
 ---
 
