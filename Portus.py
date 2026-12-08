@@ -96,16 +96,71 @@ class Config:
     MAX_CONCURRENT_UPLOADS = 3
     
     ALLOWED_EXTENSIONS = {
-        'txt', 'rtf', 'pdf', 'srt', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'vcf',
+        # Documents & markup
+        'txt', 'rtf', 'pdf', 'srt', 'md', 'mdx', 'rst', 'adoc', 'org', 'tex', 'bib', 'man', 'vcf',
         'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
-        'zip', 'rar', '7z', 'tar', 'gz', 'tgz',
-        'mp3', 'mp4', 'avi', 'mkv', 'mov', 'webm',
-        'py', 'js', 'html', 'css', 'xml', 'mobileconfig', 'c', 'h',
-        'cpp', 'cs', 'php', 'rb', 'go', 'ts', 'swift', 'sh', 'java',
+        # Images & vector/font/3D assets
+        'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico', 'icns', 'bmp', 'tif', 'tiff', 'avif', 'heic', 'heif',
+        'woff', 'woff2', 'ttf', 'otf', 'eot',
+        'glb', 'gltf', 'stl', 'fbx', 'dae', 'ply', '3mf', 'step', 'stp', 'iges', 'igs', 'dxf', 'dwg',
+        # Audio & video
+        'mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac', 'opus',
+        'mp4', 'avi', 'mkv', 'mov', 'webm',
+        # Archives & packages
+        'zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'xz', 'bz2', 'lz4', 'zst', 'zstd', 'br', 'lzma', 'cpio', 'ar',
+        'cab', 'deb', 'rpm', 'apk', 'ipa', 'dmg', 'pkg', 'msi', 'appimage', 'whl', 'egg', 'nupkg', 'vsix', 'crx', 'xpi',
+        # Binaries, libraries, bytecode, firmware & disk images
+        'exe', 'bin', 'dll', 'so', 'dylib', 'o', 'obj', 'a', 'lib', 'sys', 'drv', 'elf', 'ko',
+        'wasm', 'wat', 'class', 'jar', 'war', 'ear', 'pyc', 'pyo', 'pyd',
+        'iso', 'img', 'qcow2', 'vmdk', 'vdi', 'vhd', 'vhdx',
+        'hex', 's19', 'srec', 'uf2', 'rom', 'fw', 'pdb', 'map', 'dmp', 'core',
+        # Source code & scripting
+        'py', 'pyi', 'ipynb', 'js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx',
+        'html', 'htm', 'css', 'scss', 'sass', 'less', 'styl', 'vue', 'svelte', 'astro', 'xml', 'xsl', 'xsd',
+        'c', 'h', 'cpp', 'cc', 'cxx', 'hpp', 'hh', 'hxx', 'inl', 'ipp', 'cs', 'vb', 'fs', 'fsx', 'fsi',
+        'java', 'kt', 'kts', 'scala', 'groovy', 'gradle', 'clj', 'cljs', 'cljc', 'edn',
+        'go', 'rs', 'zig', 'nim', 'cr', 'swift', 'm', 'mm', 'dart',
+        'php', 'rb', 'erb', 'pl', 'pm', 'lua', 'r', 'rmd', 'jl',
+        'ex', 'exs', 'erl', 'hrl', 'hs', 'lhs', 'ml', 'mli',
+        's', 'asm', 'nasm', 'v', 'sv', 'vhdl', 'sol', 'vy', 'move', 'cairo',
+        'sh', 'bash', 'zsh', 'fish', 'ksh', 'csh', 'ps1', 'psm1', 'psd1', 'bat', 'cmd', 'awk', 'sed', 'jq',
+        # Build, project, DevOps, IaC & config
+        'cmake', 'mk', 'mak', 'ninja', 'bazel', 'bzl', 'sbt', 'cabal', 'podspec', 'gemspec', 'nuspec',
+        'sln', 'csproj', 'vbproj', 'fsproj', 'vcxproj', 'pbxproj',
+        'toml', 'ini', 'cfg', 'conf', 'config', 'properties', 'env', 'plist', 'reg', 'inf', 'desktop',
+        'service', 'socket', 'timer', 'target', 'mount', 'mobileconfig',
+        'tf', 'tfvars', 'hcl', 'nomad', 'nix', 'dhall', 'cue', 'dockerfile', 'containerfile',
+        'lock', 'sum', 'mod', 'diff', 'patch', 'log', 'trace', 'prof', 'lcov', 'har', 'pcap', 'pcapng',
+        # Dotfile suffixes (when leading dot is preserved by sanitize_filename)
+        'gitignore', 'gitattributes', 'gitmodules', 'dockerignore', 'editorconfig',
+        'npmrc', 'nvmrc', 'yarnrc', 'babelrc', 'eslintrc', 'prettierrc', 'stylelintrc', 'browserslistrc',
+        'htaccess', 'htpasswd', 'bashrc', 'zshrc', 'bash_profile', 'zprofile', 'profile',
+        'vimrc', 'flake8', 'pylintrc', 'clang-format', 'clang-tidy',
+        # APIs, schemas, databases, BI & ML data
+        'proto', 'thrift', 'avsc', 'fbs', 'graphql', 'gql', 'prisma',
+        'sql', 'psql', 'plsql', 'ddl', 'dml',
         'db', 'sqlite', 'sqlite3', 'mdb', 'accdb', 'mdf', 'ldf',
-        'frm', 'ibd', 'myd', 'myi', 'csv', 'tsv', 'json', 'bson',
-        'parquet', 'md', 'yml', 'yaml', 'pbix', 'pbit', 'pbip',
-        'twbx', 'twb', 'hyper', 'tds', 'exe'
+        'frm', 'ibd', 'myd', 'myi', 'csv', 'tsv', 'json', 'jsonc', 'json5', 'jsonl', 'ndjson', 'bson',
+        'parquet', 'feather', 'arrow', 'avro', 'orc', 'msgpack', 'cbor',
+        'yml', 'yaml', 'pbix', 'pbit', 'pbip', 'twbx', 'twb', 'hyper', 'tds',
+        'npy', 'npz', 'h5', 'hdf5', 'pt', 'pth', 'onnx', 'safetensors', 'gguf', 'ckpt', 'pkl', 'pickle', 'joblib',
+        # Certificates, keys & cryptographic signatures
+        'pem', 'crt', 'cer', 'der', 'key', 'pub', 'csr', 'p12', 'pfx', 'jks', 'keystore',
+        'gpg', 'asc', 'sig', 'sha256', 'sha512', 'md5'
+    }
+
+    ALLOWED_FILENAMES = {
+        # Extensionless developer & build files
+        'dockerfile', 'containerfile', 'makefile', 'gnumakefile', 'justfile',
+        'procfile', 'vagrantfile', 'jenkinsfile', 'gemfile', 'rakefile',
+        'podfile', 'brewfile', 'cartfile', 'fastfile', 'appfile', 'codeowners',
+        'license', 'notice', 'authors', 'changelog', 'readme',
+        # Common dotfiles
+        '.gitignore', '.gitattributes', '.gitmodules', '.dockerignore', '.editorconfig',
+        '.npmrc', '.nvmrc', '.yarnrc', '.babelrc', '.eslintrc', '.prettierrc',
+        '.stylelintrc', '.browserslistrc', '.env', '.htaccess', '.htpasswd',
+        '.bashrc', '.zshrc', '.bash_profile', '.zprofile', '.profile',
+        '.vimrc', '.flake8', '.pylintrc', '.clang-format', '.clang-tidy'
     }
 
     MDNS_DOMAIN = 'portus.local'
@@ -118,10 +173,33 @@ if not _env_pin or not _env_pin.strip():
 
 VALID_PIN_STR = str(_env_pin).strip()
 _session_secret_key = secrets.token_hex(32)
+_server_instance_id = uuid.uuid4().hex
 
 # Brute-force protection state (Per IP)
 _auth_lock = threading.Lock()
 _auth_tracking = {} # Maps client_ip -> {'failures': int, 'lockout_until': float}
+
+
+def _get_lockout_payload(client_ip: str, now: Optional[float] = None) -> dict:
+    """Returns authoritative per-IP lockout status metadata."""
+    current_time = time.time() if now is None else now
+    with _auth_lock:
+        track = _auth_tracking.get(client_ip)
+        lockout_until = float(track['lockout_until']) if track else 0.0
+
+    if current_time < lockout_until:
+        return {
+            'locked_out': True,
+            'lockout_until': lockout_until,
+            'remaining_seconds': max(0.0, lockout_until - current_time),
+            'server_time': current_time,
+        }
+    return {
+        'locked_out': False,
+        'lockout_until': 0.0,
+        'remaining_seconds': 0.0,
+        'server_time': current_time,
+    }
 
 
 # ------------------------------
@@ -333,13 +411,28 @@ def auth_required_readonly(request: Request) -> dict:
 def allowed_file(filename: Optional[str]) -> bool:
     if not filename:
         return False
-    return '.' in filename and filename.rsplit('.', 1)[1].lower() in Config.ALLOWED_EXTENSIONS
+    lower_name = filename.lower()
+    if lower_name in Config.ALLOWED_FILENAMES:
+        return True
+    return '.' in lower_name and lower_name.rsplit('.', 1)[1] in Config.ALLOWED_EXTENSIONS
 
 
 def sanitize_filename(filename: Optional[str]) -> str:
     if filename is None:
         filename = ''
-    return secure_filename(filename)
+    cleaned = filename.strip()
+    is_dotfile = (
+        cleaned.startswith('.')
+        and not cleaned.startswith('..')
+        and '/' not in cleaned
+        and '\\' not in cleaned
+    )
+    safe = secure_filename(cleaned)
+    if not safe:
+        return ''
+    if is_dotfile and not safe.startswith('.'):
+        return f'.{safe}'
+    return safe
 
 
 def validate_file_path(filepath: str) -> bool:
@@ -871,10 +964,15 @@ async def authenticate(request: Request):
     with _auth_lock:
         track = _auth_tracking.setdefault(client_ip, {'failures': 0, 'lockout_until': 0.0})
         if now < track['lockout_until']:
-            remaining_mins = int((track['lockout_until'] - now) / 60) + 1
+            remaining_seconds = max(0.0, track['lockout_until'] - now)
+            remaining_mins = int(remaining_seconds / 60) + 1
             return JSONResponse({
                 'success': False, 
-                'error': f'Too many failed attempts. Please wait {remaining_mins} minute(s).'
+                'error': f'Too many failed attempts. Please wait {remaining_mins} minute(s).',
+                'locked_out': True,
+                'lockout_until': float(track['lockout_until']),
+                'remaining_seconds': remaining_seconds,
+                'server_time': now,
             }, status_code=429)
 
     try:
@@ -888,7 +986,12 @@ async def authenticate(request: Request):
             
             request.session['authenticated'] = True
             request.session['last_activity'] = datetime.now().isoformat()
-            return JSONResponse({'success': True}, status_code=200)
+            timeout_seconds = float(Config.SESSION_TIMEOUT_MINUTES * 60)
+            return JSONResponse({
+                'success': True,
+                'session_timeout_seconds': timeout_seconds,
+                'session_remaining_seconds': timeout_seconds,
+            }, status_code=200)
         else:
             with _auth_lock:
                 track['failures'] += 1
@@ -900,7 +1003,12 @@ async def authenticate(request: Request):
             
             # Artificial delay as a secondary defense mechanism
             await asyncio.sleep(2)
-            return JSONResponse({'success': False, 'error': 'Invalid PIN'}, status_code=401)
+            lockout_info = _get_lockout_payload(client_ip)
+            return JSONResponse({
+                'success': False,
+                'error': 'Invalid PIN',
+                **lockout_info,
+            }, status_code=401)
             
     except Exception:
         with _auth_lock:
@@ -911,12 +1019,18 @@ async def authenticate(request: Request):
                 track['lockout_until'] = now + (lockout_mins * 60)
                 
         await asyncio.sleep(2)
-        return JSONResponse({'success': False, 'error': 'Invalid PIN'}, status_code=401)
+        lockout_info = _get_lockout_payload(client_ip)
+        return JSONResponse({
+            'success': False,
+            'error': 'Invalid PIN',
+            **lockout_info,
+        }, status_code=401)
 
 @app.get('/check-auth')
 async def check_auth_status(request: Request):
     session = request.session
     authenticated = session.get('authenticated', False)
+    session_remaining_seconds = 0.0
 
     if authenticated:
         last_activity = session.get('last_activity')
@@ -925,8 +1039,24 @@ async def check_auth_status(request: Request):
             if elapsed > timedelta(minutes=Config.SESSION_TIMEOUT_MINUTES):
                 session.clear()
                 authenticated = False
+            else:
+                session_remaining_seconds = max(
+                    0.0,
+                    Config.SESSION_TIMEOUT_MINUTES * 60 - elapsed.total_seconds()
+                )
+        else:
+            session_remaining_seconds = float(Config.SESSION_TIMEOUT_MINUTES * 60)
 
-    return JSONResponse({'authenticated': authenticated}, status_code=200)
+    client_ip = request.client.host if request.client else 'unknown'
+    lockout_info = _get_lockout_payload(client_ip)
+
+    return JSONResponse({
+        'authenticated': authenticated,
+        'instance_id': _server_instance_id,
+        'session_timeout_seconds': float(Config.SESSION_TIMEOUT_MINUTES * 60),
+        'session_remaining_seconds': session_remaining_seconds,
+        **lockout_info,
+    }, status_code=200)
 
 
 @app.post('/logout')
@@ -941,7 +1071,12 @@ async def register_activity(
     session: dict = Depends(auth_required)
 ):
     request.session['last_activity'] = datetime.now().isoformat()
-    return JSONResponse({'success': True}, status_code=200)
+    timeout_seconds = float(Config.SESSION_TIMEOUT_MINUTES * 60)
+    return JSONResponse({
+        'success': True,
+        'session_timeout_seconds': timeout_seconds,
+        'session_remaining_seconds': timeout_seconds,
+    }, status_code=200)
 
 
 # ------------------------------
@@ -949,7 +1084,7 @@ async def register_activity(
 # ------------------------------
 
 @app.get('/check-changes')
-async def check_changes(session: dict = Depends(auth_required)):
+async def check_changes(session: dict = Depends(auth_required_readonly)):
     with _files_state_lock:
         return JSONResponse({
             'files_hash': _files_state['files_hash'],
@@ -1228,7 +1363,7 @@ def _get_files_metadata_sync():
 
 
 @app.get('/files')
-async def list_files(session: dict = Depends(auth_required)):
+async def list_files(session: dict = Depends(auth_required_readonly)):
     try:
         files = await asyncio.to_thread(_get_files_metadata_sync)
         return JSONResponse(files)
@@ -1433,7 +1568,10 @@ async def delete_file(filename: str, session: dict = Depends(auth_required)):
 
 @app.get('/health')
 async def health():
-    return JSONResponse({'status': 'ok'}, status_code=200)
+    return JSONResponse({
+        'status': 'ok',
+        'instance_id': _server_instance_id
+    }, status_code=200)
 
 
 # ------------------------------

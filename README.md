@@ -29,11 +29,11 @@ Portus is a self-hosted, local-network file sharing server built with **FastAPI*
 
 - **HTTPS out of the box** — Generates a private Root CA and a signed server certificate using modern Elliptic Curve Cryptography (ECC SECP384R1) via the `cryptography` library. No third-party CA required.
 - **mDNS service discovery** — Registers itself on your LAN via Zeroconf so devices can reach it at `https://portus.local:6080` without configuring DNS.
-- **PIN authentication** — Simple numeric PIN login loaded from a local `secrets.env` file. Includes progressive IP-based brute-force lockouts, timing-attack mitigation, and automatic session expiry.
+- **PIN authentication** — Simple numeric PIN login loaded from a local `secrets.env` file, supporting `Enter`-key submission and screen reader announcements. Includes progressive IP-based brute-force lockouts with a live `MM:SS` countdown and automatic recovery, timing-attack mitigation, and inactivity-based session expiry with an advance warning prompt.
 - **Resumable chunked uploads** — Large files are transferred in sequential 3 MB chunks with a server-side SHA-256 integrity check on every upload. No file size limit for uploads, protected by memory-safe stream consumption.
 - **Multi-file uploads** — Upload multiple files in a single request, with up to 3 concurrent uploads enforced server-side.
 - **HTTP range request streaming** — Downloads and inline media playback both support byte-range requests, enabling seek-ahead video/audio streaming in the browser.
-- **Real-time UI updates** — Server-Sent Events (SSE) push file-list refreshes and server shutdown notices to all connected clients instantly.
+- **Real-time UI updates & auto-reconnection** — Live file-list updates keep connected clients in sync without resetting idle session timers, while Server-Sent Events (SSE) and background health checks detect server shutdowns and automatically reconnect clients upon restart without requiring a manual refresh.
 - **Upload cancellation** — In-progress uploads can be cancelled from the UI; partial files are cleaned up automatically.
 - **Inline file viewer** — Images, videos, audio, PDFs, and text files open directly in the browser without downloading.
 - **Dark / Light theme** — Persisted per-session; defaults to dark mode.
@@ -195,18 +195,21 @@ After completing these steps, Safari and other browsers will trust the Portus se
 
 Portus accepts uploads for the following file categories:
 
-| Category | Extensions |
+| Category | Extensions & Filenames |
 |---|---|
-| Documents | `txt`, `rtf`, `srt`, `pdf`, `doc`, `docx`, `xls`, `xlsx`, `ppt`, `pptx`, `md`, `csv`, `tsv`, `vcf` |
-| Images | `png`, `jpg`, `jpeg`, `gif`, `webp`, `svg` |
+| Documents & Markup | `txt`, `rtf`, `srt`, `pdf`, `doc`, `docx`, `xls`, `xlsx`, `ppt`, `pptx`, `md`, `mdx`, `rst`, `adoc`, `org`, `tex`, `bib`, `man`, `csv`, `tsv`, `vcf` |
+| Images, Fonts & 3D | `png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `ico`, `bmp`, `tif`, `tiff`, `avif`, `heic`, `woff`, `woff2`, `ttf`, `otf`, `glb`, `gltf`, `stl`, `step`, `dxf`, `dwg` |
 | Video | `mp4`, `avi`, `mkv`, `mov`, `webm` |
-| Audio | `mp3` |
-| Archives | `zip`, `rar`, `7z`, `tar`, `gz`, `tgz` |
-| Code | `py`, `js`, `ts`, `html`, `css`, `xml`, `json`, `yml`, `yaml`, `c`, `h`, `cpp`, `cs`, `php`, `rb`, `go`, `swift`, `sh`, `java` |
-| Data | `db`, `sqlite`, `sqlite3`, `mdb`, `accdb`, `mdf`, `ldf`, `bson`, `parquet` |
+| Audio | `mp3`, `wav`, `flac`, `ogg`, `m4a`, `aac`, `opus` |
+| Archives & Packages | `zip`, `rar`, `7z`, `tar`, `gz`, `tgz`, `xz`, `bz2`, `zst`, `deb`, `rpm`, `apk`, `ipa`, `dmg`, `pkg`, `msi`, `appimage`, `whl`, `vsix` |
+| Code & Scripting | `py`, `ipynb`, `js`, `jsx`, `ts`, `tsx`, `html`, `css`, `scss`, `vue`, `svelte`, `c`, `h`, `cpp`, `hpp`, `cs`, `java`, `kt`, `go`, `rs`, `zig`, `swift`, `dart`, `php`, `rb`, `lua`, `r`, `jl`, `ex`, `hs`, `asm`, `sol`, `sh`, `bash`, `zsh`, `ps1`, `bat` |
+| DevOps, Build & Config | `toml`, `ini`, `cfg`, `conf`, `env`, `plist`, `service`, `tf`, `tfvars`, `hcl`, `nix`, `cmake`, `ninja`, `bazel`, `sln`, `csproj`, `lock`, `sum`, `mod`, `diff`, `patch`, `log`, `pcap`, `pcapng` |
+| Dotfiles & Extensionless | `.gitignore`, `.gitattributes`, `.dockerignore`, `.editorconfig`, `.env`, `.npmrc`, `.eslintrc`, `.prettierrc`, `.bashrc`, `.zshrc`, `Dockerfile`, `Makefile`, `Jenkinsfile`, `Vagrantfile`, `Procfile`, `Gemfile`, `LICENSE`, `README` |
+| Data, APIs & ML | `db`, `sqlite`, `sqlite3`, `sql`, `json`, `jsonc`, `jsonl`, `bson`, `yml`, `yaml`, `xml`, `parquet`, `feather`, `arrow`, `avro`, `orc`, `proto`, `graphql`, `prisma`, `npy`, `npz`, `h5`, `pt`, `onnx`, `safetensors`, `gguf`, `pkl` |
 | BI / Analytics | `pbix`, `pbit`, `pbip`, `twbx`, `twb`, `hyper`, `tds` |
+| Binaries & Disk Images | `exe`, `bin`, `dll`, `so`, `dylib`, `o`, `obj`, `a`, `lib`, `sys`, `elf`, `ko`, `wasm`, `jar`, `pyc`, `iso`, `img`, `qcow2`, `vmdk`, `vhdx`, `hex`, `uf2`, `rom`, `pdb`, `dmp` |
+| Certificates & Keys | `pem`, `crt`, `cer`, `der`, `key`, `pub`, `csr`, `p12`, `pfx`, `gpg`, `asc`, `sig`, `sha256`, `sha512`, `md5` |
 | Apple | `mobileconfig` |
-| Executables | `exe` |
 
 ---
 
@@ -215,10 +218,10 @@ Portus accepts uploads for the following file categories:
 | Mechanism | Detail |
 |---|---|
 | Transport security | TLS via self-signed ECC (SECP384R1) certificate chain |
-| Authentication | Numeric PIN loaded from `secrets.env`, protected by constant-time comparison and progressive IP-based lockouts |
+| Authentication | Numeric PIN loaded from `secrets.env`, protected by constant-time comparison and progressive IP-based lockouts with live countdown recovery |
 | Session management | Server-side sessions with a preset inactivity timeout limit; session secret regenerated on every restart |
 | File path validation | Strict boundary enforcement via `os.path.commonpath` to prevent directory traversal |
-| Filename sanitisation | Werkzeug `secure_filename` + empty-string prevention |
+| Filename sanitisation | Werkzeug `secure_filename` with safe single-segment dotfile preservation and traversal prevention |
 | Upload integrity | Running SHA-256 hash computed during transfer; returned to client on completion |
 | DoS Protection | Streaming chunk consumption with hard payload limits prevents memory exhaustion |
 | Concurrent uploads | Capped at 3 simultaneous uploads via an asyncio semaphore |
