@@ -83,7 +83,6 @@ Dependencies (installed via `requirements.txt`):
 | cryptography | 51.0.1 |
 | python-multipart | 0.0.22 |
 | aiofiles | 25.1.0 |
-| Werkzeug | 3.1.5 |
 | python-dotenv | 1.2.1 |
 | pyOpenSSL | 26.5.1 |
 | zeroconf | 0.148.0 |
@@ -222,7 +221,7 @@ Portus accepts uploads for the following file categories:
 | Authentication | Numeric PIN loaded from `secrets.env`, protected by constant-time comparison and progressive IP-based lockouts with live countdown recovery |
 | Session management | Server-side sessions with a preset inactivity timeout limit; session secret regenerated on every restart |
 | File path validation | Strict boundary enforcement via `os.path.commonpath` to prevent directory traversal |
-| Filename sanitisation | Werkzeug `secure_filename` with safe single-segment dotfile preservation and traversal prevention |
+| Filename sanitisation | Cross-platform sanitizer preserving original and Unicode filenames while blocking path traversal, control/header-injection characters, NTFS-invalid characters, and Windows reserved device names; paired with RFC 8187 UTF-8 `Content-Disposition` headers and HTML/attribute escaping in the UI |
 | Upload integrity | Running SHA-256 hash computed during transfer; returned to client on completion |
 | DoS Protection | Streaming chunk consumption with hard payload limits prevents memory exhaustion |
 | Concurrent uploads | Capped at 3 simultaneous uploads via an asyncio semaphore |

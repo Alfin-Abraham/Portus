@@ -1343,6 +1343,7 @@
             clearSessionTracking();
             stopServerConnectivityCheck();
             stopChangePolling();
+            closePreviewModal();
             try {
                 // Call logout endpoint to clear server-side session
                 await fetch('/logout', {
@@ -1384,6 +1385,7 @@
                     clearSessionTracking();
                     stopServerConnectivityCheck();
                     stopChangePolling();
+                    closePreviewModal();
                     mainContent.classList.add('hidden');
                     authModal.classList.remove('hidden');
                     if (authData.locked_out) {
@@ -1634,6 +1636,7 @@
                     clearSessionTracking();
                     stopServerConnectivityCheck();
                     stopChangePolling();
+                    closePreviewModal();
                     mainContent.classList.add('hidden');
                     filesList.innerHTML = '';
                     selectedFilesArray = [];
@@ -1815,9 +1818,7 @@
             } catch (e) {}
             // Close overlay modals and stop preview media immediately.
             try {
-                previewModal.classList.add('hidden');
-                markOperationEnd();
-                previewContent.innerHTML = '';
+                closePreviewModal();
                 deleteModal.classList.add('hidden');
                 sessionWarningModal.classList.add('hidden');
             } catch (e) {}
@@ -2016,7 +2017,7 @@
                     <div class="flex items-center space-x-3 flex-1 min-w-0">
                         <div class="text-2xl">${getFileIcon(file.name)}</div>
                         <div class="flex-1 min-w-0">
-                            <p class="font-semibold truncate text-sm text-gray-900 dark:text-gray-100">${file.name}</p>
+                            <p class="font-semibold truncate text-sm text-gray-900 dark:text-gray-100">${escapeHtml(file.name)}</p>
                             <p class="text-xs text-gray-600 dark:text-gray-400">${formatFileSize(file.size)}</p>
                         </div>
                     </div>
@@ -2340,12 +2341,14 @@
                 }
                 filesList.innerHTML = '';
                 (Array.isArray(files) ? files : []).forEach(file => {
+                    const encodedName = encodeUriAttr(file.name);
+                    const safeDisplayName = escapeHtml(file.name);
                     const fileItem = document.createElement('div');
                     fileItem.className =
                         'file-item p-4 rounded-lg flex flex-col md:flex-row md:items-center md:justify-between gap-3';
                     // Build download/cancel button depending on activeDownloads
                     const downloadBtnHtml = `
-                        <button id="download-btn-${encodeURIComponent(file.name)}" onclick="downloadFile('${encodeURIComponent(file.name).replace(/'/g, "\\'")}', '${file.name.replace(/'/g, "\\'")}')" 
+                        <button id="download-btn-${encodedName}" onclick="downloadFile('${encodedName}')" 
                             class="btn-primary px-4 py-2.5 rounded-lg font-semibold inline-flex items-center justify-center space-x-2 flex-1 md:flex-initial">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
@@ -2356,12 +2359,12 @@
                 <div class="flex items-center space-x-3 flex-1 min-w-0">
                     <div class="text-3xl flex-shrink-0">${getFileIcon(file.name)}</div>
                     <div class="flex-1 min-w-0">
-                        <p class="font-semibold truncate">${file.name}</p>
+                        <p class="font-semibold truncate">${safeDisplayName}</p>
                         <p class="text-xs text-secondary mono">${formatFileSize(file.size)} • ${file.modified}</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-2 w-full md:w-auto">
-                    <button onclick="viewFile('${encodeURIComponent(file.name).replace(/'/g, "\\'")}', '${file.type}')" 
+                    <button onclick="viewFile('${encodedName}', '${encodeUriAttr(file.type)}')" 
                            class="btn-secondary px-4 py-2.5 rounded-lg font-semibold inline-flex items-center justify-center space-x-2 flex-1 md:flex-initial">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
@@ -2370,7 +2373,7 @@
                         
                     </button>
                         ${downloadBtnHtml}
-                    <button onclick="deleteFile('${file.name}')" class="btn-secondary px-4 py-2.5 rounded-lg flex-shrink-0">
+                    <button onclick="deleteFile('${encodedName}')" class="btn-secondary px-4 py-2.5 rounded-lg flex-shrink-0">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
                         </svg>
@@ -2389,7 +2392,8 @@
             loadFiles().catch(() => {});
             backoffIndex = 0;
         });
-        window.downloadFile = async function(encodedFilename, originalFilename) {
+        window.downloadFile = async function(encodedFilename) {
+            const originalFilename = decodeURIComponent(encodedFilename);
             try {
                 await registerRequest();
             } catch (e) {}
@@ -2429,16 +2433,63 @@
         // ------------------------------
         // FILE PREVIEW MODAL
         // ------------------------------
-        window.viewFile = function(filename, mimeType) {
-            previewTitle.textContent = decodeURIComponent(filename);
+        function stopAndClearPreviewMedia() {
+            if (!previewContent) return;
+            const mediaElements = previewContent.querySelectorAll('video, audio');
+            mediaElements.forEach((mediaEl) => {
+                try {
+                    if (typeof mediaEl.webkitExitFullscreen === 'function') {
+                        try { mediaEl.webkitExitFullscreen(); } catch (e) {}
+                    }
+                    if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+                        document.exitFullscreen().catch(() => {});
+                    } else if (document.webkitFullscreenElement && typeof document.webkitExitFullscreen === 'function') {
+                        try { document.webkitExitFullscreen(); } catch (e) {}
+                    }
+                    try { mediaEl.pause(); } catch (e) {}
+                    // Detach all <source> elements and clear src before calling load()
+                    // so iOS AVPlayer and browser media loaders abort pending Range requests.
+                    mediaEl.querySelectorAll('source').forEach((srcEl) => {
+                        try {
+                            srcEl.removeAttribute('src');
+                            srcEl.remove();
+                        } catch (e) {}
+                    });
+                    try { mediaEl.removeAttribute('src'); } catch (e) {}
+                    try { mediaEl.load(); } catch (e) {}
+                } catch (e) {}
+            });
+            previewContent.querySelectorAll('iframe').forEach((iframeEl) => {
+                try {
+                    iframeEl.src = 'about:blank';
+                } catch (e) {}
+            });
             previewContent.innerHTML = '';
+        }
+
+        function closePreviewModal() {
+            const wasOpen = previewModal && !previewModal.classList.contains('hidden');
+            stopAndClearPreviewMedia();
+            if (previewModal) {
+                previewModal.classList.add('hidden');
+            }
+            if (wasOpen) {
+                markOperationEnd();
+            }
+        }
+
+        window.viewFile = function(filename, encodedMimeType) {
+            const mimeType = decodeURIComponent(encodedMimeType);
+            const decodedFilename = decodeURIComponent(filename);
+            previewTitle.textContent = decodedFilename;
+            stopAndClearPreviewMedia();
             const viewUrl = `/view/${filename}`;
             if (mimeType.startsWith('image/')) {
                 previewContent.innerHTML =
-                    `<img src="${viewUrl}" alt="${decodeURIComponent(filename)}" class="rounded-lg">`;
+                    `<img src="${viewUrl}" alt="${escapeHtml(decodedFilename)}" class="rounded-lg">`;
             } else if (mimeType.startsWith('video/')) {
                 previewContent.innerHTML =
-                    `<video controls class="rounded-lg w-full"><source src="${viewUrl}" type="${mimeType}"></video>`;
+                    `<video controls class="rounded-lg w-full"><source src="${viewUrl}" type="${escapeHtml(mimeType)}"></video>`;
                 // Heartbeat: keep session alive while video is actively playing.
                 // Ping the server every 5 minutes.
                 const mediaEl = previewContent.querySelector('video');
@@ -2452,7 +2503,7 @@
                 });
             } else if (mimeType.startsWith('audio/')) {
                 previewContent.innerHTML =
-                    `<audio controls class="w-full"><source src="${viewUrl}" type="${mimeType}"></audio>`;
+                    `<audio controls class="w-full"><source src="${viewUrl}" type="${escapeHtml(mimeType)}"></audio>`;
                 // Same heartbeat for audio playback
                 const mediaEl = previewContent.querySelector('audio');
                 let lastMediaHeartbeat = 0;
@@ -2476,9 +2527,9 @@
             } else {
                 previewContent.innerHTML = `
                 <div class="text-center py-12">
-                    <div class="text-5xl mb-4">${getFileIcon(decodeURIComponent(filename))}</div>
+                    <div class="text-5xl mb-4">${getFileIcon(decodedFilename)}</div>
                     <p class="text-secondary mb-4">Preview not available for this file type</p>
-                    <button onclick="downloadFile('${filename}', '${decodeURIComponent(filename).replace(/'/g, "\\'")}')" class="btn-primary px-6 py-3 rounded-lg font-semibold inline-flex items-center space-x-2">
+                    <button onclick="downloadFile('${filename}')" class="btn-primary px-6 py-3 rounded-lg font-semibold inline-flex items-center space-x-2">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
                         </svg>
@@ -2491,21 +2542,18 @@
             markOperationStart();
         };
         closePreview.addEventListener('click', () => {
-            previewModal.classList.add('hidden');
-            markOperationEnd();
-            previewContent.innerHTML = '';
+            closePreviewModal();
         });
         previewModal.addEventListener('click', (e) => {
             if (e.target === previewModal) {
-                previewModal.classList.add('hidden');
-                markOperationEnd();
-                previewContent.innerHTML = '';
+                closePreviewModal();
             }
         });
         // ------------------------------
         // DELETE MODAL & CONFIRMATION
         // ------------------------------
-        window.deleteFile = function(filename) {
+        window.deleteFile = function(encodedFilename) {
+            const filename = decodeURIComponent(encodedFilename);
             pendingDeleteFilename = filename;
             deleteFileName.textContent = filename;
             deleteModal.classList.remove('hidden');
@@ -2553,9 +2601,7 @@
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape' || e.key === 'Esc') {
                 if (!previewModal.classList.contains('hidden')) {
-                    previewModal.classList.add('hidden');
-                    markOperationEnd();
-                    previewContent.innerHTML = '';
+                    closePreviewModal();
                 }
                 if (!deleteModal.classList.contains('hidden')) {
                     deleteModal.classList.add('hidden');
@@ -2566,6 +2612,19 @@
         // ------------------------------
         // UTILITY FUNCTIONS
         // ------------------------------
+        function escapeHtml(value) {
+            return String(value ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function encodeUriAttr(value) {
+            return encodeURIComponent(String(value ?? '')).replace(/'/g, '%27');
+        }
+
         function formatFileSize(bytes) {
             if (bytes === 0) return '0 Bytes';
             const k = 1024;

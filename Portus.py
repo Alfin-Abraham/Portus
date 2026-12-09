@@ -17,6 +17,7 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import AsyncGenerator, List, Optional
+from urllib.parse import quote
 
 # Third-party imports
 import aiofiles
@@ -25,7 +26,6 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.middleware.sessions import SessionMiddleware
-from werkzeug.utils import secure_filename
 from zeroconf import ServiceInfo, Zeroconf
 
 
@@ -235,6 +235,7 @@ _active_uploads_lock = threading.Lock()
 
 _chunk_uploads: dict = {}
 _chunk_uploads_lock = threading.Lock()
+_dest_file_lock = threading.Lock()
 
 _sse_clients: set = set()
 _sse_clients_lock = threading.Lock()
@@ -431,22 +432,55 @@ def allowed_file(filename: Optional[str]) -> bool:
     return '.' in lower_name and lower_name.rsplit('.', 1)[1] in Config.ALLOWED_EXTENSIONS
 
 
+_WINDOWS_RESERVED_NAMES = {
+    'CON', 'PRN', 'AUX', 'NUL',
+    *(f'COM{i}' for i in range(1, 10)),
+    *(f'LPT{i}' for i in range(1, 10)),
+}
+
+
 def sanitize_filename(filename: Optional[str]) -> str:
+    """
+    Preserves human-readable and Unicode filenames (spaces, parentheses, #, etc.)
+    while blocking path traversal, control/header injection, XSS-prone chars, and
+    OS-invalid or Windows reserved device names.
+    """
     if filename is None:
-        filename = ''
-    cleaned = filename.strip()
-    is_dotfile = (
-        cleaned.startswith('.')
-        and not cleaned.startswith('..')
-        and '/' not in cleaned
-        and '\\' not in cleaned
-    )
-    safe = secure_filename(cleaned)
-    if not safe:
         return ''
-    if is_dotfile and not safe.startswith('.'):
-        return f'.{safe}'
-    return safe
+
+    # Reject path separators or control characters (including \r, \n, \x00) outright
+    if any(sep in filename for sep in ('/', '\\')) or any(ord(ch) < 32 or ord(ch) == 127 for ch in filename):
+        return ''
+
+    cleaned = filename.strip().rstrip('. ')
+    if not cleaned or cleaned in {'.', '..'}:
+        return ''
+
+    # Strip characters disallowed on Windows/NTFS or unsafe in unescaped HTML attributes
+    cleaned = re.sub(r'[<>:"|?*]', '_', cleaned).rstrip('. ')
+    if not cleaned or cleaned in {'.', '..'}:
+        return ''
+
+    # Neutralize Windows reserved device names across single and multi-part extensions (e.g., CON, NUL, COM1, CON.tar.gz)
+    first_label = cleaned.split('.', 1)[0]
+    if first_label.upper() in _WINDOWS_RESERVED_NAMES:
+        cleaned = f'_{cleaned}'
+
+    # Enforce filesystem filename length limit (255 bytes in UTF-8)
+    while len(cleaned.encode('utf-8')) > 255:
+        stem, ext = os.path.splitext(cleaned)
+        if len(stem) <= 1:
+            return ''
+        cleaned = f'{stem[:-1]}{ext}'
+
+    return cleaned
+
+
+def _build_content_disposition(disposition: str, filename: str) -> str:
+    """Builds an RFC 8187 Content-Disposition header supporting full UTF-8 filenames safely."""
+    ascii_fallback = re.sub(r'[^\x20-\x7e]|["\\]', '_', filename) or 'download'
+    utf8_encoded = quote(filename, safe='', encoding='utf-8')
+    return f'{disposition}; filename="{ascii_fallback}"; filename*=UTF-8\'\'{utf8_encoded}'
 
 
 def validate_file_path(filepath: str) -> bool:
@@ -627,19 +661,20 @@ def finalize_chunk_upload(upload_id: str):
             except Exception:
                 pass
 
-        base_filename = filename
-        counter = 1
-        dest_path = os.path.join(Config.SHARED_FILES_FOLDER, filename)
-        while os.path.exists(dest_path):
-            name, ext = os.path.splitext(base_filename)
-            filename = f"{name}_{counter}{ext}"
+        with _dest_file_lock:
+            base_filename = filename
+            counter = 1
             dest_path = os.path.join(Config.SHARED_FILES_FOLDER, filename)
-            counter += 1
+            while os.path.exists(dest_path):
+                name, ext = os.path.splitext(base_filename)
+                filename = f"{name}_{counter}{ext}"
+                dest_path = os.path.join(Config.SHARED_FILES_FOLDER, filename)
+                counter += 1
 
-        try:
-            shutil.move(temp_path, dest_path)
-        except Exception as e:
-            return False, str(e), None
+            try:
+                shutil.move(temp_path, dest_path)
+            except Exception as e:
+                return False, str(e), None
 
         file_hash = sha256.hexdigest()
 
@@ -1116,6 +1151,22 @@ async def notify_change(session: dict = Depends(auth_required)):
 # ROUTES - FILE OPERATIONS
 # ------------------------------
 
+def _reserve_unique_upload_path(base_filename: str) -> tuple[str, str]:
+    """Atomically claims a unique destination path in Portus_Dock for concurrent uploads."""
+    with _dest_file_lock:
+        filename = base_filename
+        counter = 1
+        filepath = os.path.join(Config.SHARED_FILES_FOLDER, filename)
+        while os.path.exists(filepath):
+            name, ext = os.path.splitext(base_filename)
+            filename = f"{name}_{counter}{ext}"
+            filepath = os.path.join(Config.SHARED_FILES_FOLDER, filename)
+            counter += 1
+        with open(filepath, 'xb'):
+            pass
+        return filename, filepath
+
+
 @app.post('/upload')
 async def upload_files(
     request: Request,
@@ -1144,14 +1195,12 @@ async def upload_files(
                 errors.append({'filename': filename, 'error': f'File type (.{ext}) not supported!'})
                 continue
 
-            base_filename = filename
-            counter = 1
-            while os.path.exists(os.path.join(Config.SHARED_FILES_FOLDER, filename)):
-                name, ext = os.path.splitext(base_filename)
-                filename = f"{name}_{counter}{ext}"
-                counter += 1
+            try:
+                filename, filepath = await asyncio.to_thread(_reserve_unique_upload_path, filename)
+            except Exception as e:
+                errors.append({'filename': f.filename, 'error': str(e)})
+                continue
 
-            filepath = os.path.join(Config.SHARED_FILES_FOLDER, filename)
             upload_id = f"{filename}-{time.time()}"
 
             try:
@@ -1415,7 +1464,7 @@ async def view_file(filename: str, request: Request, session: dict = Depends(aut
             headers={
                 'Accept-Ranges': 'bytes',
                 'Content-Length': str(file_size),
-                'Content-Disposition': f'inline; filename="{filename}"',
+                'Content-Disposition': _build_content_disposition('inline', filename),
             }
         )
 
@@ -1447,7 +1496,7 @@ async def view_file(filename: str, request: Request, session: dict = Depends(aut
                 'Content-Range': f'bytes {start}-{end}/{file_size}',
                 'Accept-Ranges': 'bytes',
                 'Content-Length': str(length),
-                'Content-Disposition': f'inline; filename="{filename}"',
+                'Content-Disposition': _build_content_disposition('inline', filename),
             }
         )
 
@@ -1473,7 +1522,7 @@ async def view_file(filename: str, request: Request, session: dict = Depends(aut
             'Content-Range': f'bytes {start}-{end}/{file_size}',
             'Accept-Ranges': 'bytes',
             'Content-Length': str(length),
-            'Content-Disposition': f'inline; filename="{filename}"',
+            'Content-Disposition': _build_content_disposition('inline', filename),
             'Cache-Control': 'no-store',
         }
     )
@@ -1513,7 +1562,7 @@ async def download_file(
             headers={
                 'Accept-Ranges': 'bytes',
                 'Content-Length': str(file_size),
-                'Content-Disposition': f'attachment; filename="{filename}"',
+                'Content-Disposition': _build_content_disposition('attachment', filename),
             }
         )
 
@@ -1551,7 +1600,7 @@ async def download_file(
             'Content-Range': f'bytes {start}-{end}/{file_size}',
             'Accept-Ranges': 'bytes',
             'Content-Length': str(length),
-            'Content-Disposition': f'attachment; filename="{filename}"'
+            'Content-Disposition': _build_content_disposition('attachment', filename)
         }
     )
 
