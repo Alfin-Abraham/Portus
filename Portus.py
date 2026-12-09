@@ -9,6 +9,7 @@ import re
 import secrets
 import shutil
 import socket
+import ssl
 import subprocess
 import threading
 import time
@@ -87,6 +88,7 @@ class Config:
     CERT_DIR = 'Portus_Certificates'
     CERT_FILE = os.path.join(CERT_DIR, 'server_cert.pem')
     KEY_FILE = os.path.join(CERT_DIR, 'server_key.pem')
+    TLS_GROUPS = 'X25519MLKEM768:X25519:secp256r1:secp384r1'
 
     SESSION_TIMEOUT_MINUTES = 32
     PERMANENT_SESSION_LIFETIME = timedelta(hours=10)
@@ -178,6 +180,18 @@ _server_instance_id = uuid.uuid4().hex
 # Brute-force protection state (Per IP)
 _auth_lock = threading.Lock()
 _auth_tracking = {} # Maps client_ip -> {'failures': int, 'lockout_until': float}
+
+
+def _configure_pqc_ssl_context(ssl_context: ssl.SSLContext) -> bool:
+    """Configures hybrid post-quantum TLS 1.3 key exchange with classical fallback."""
+    ssl_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    if hasattr(ssl_context, 'set_groups'):
+        try:
+            ssl_context.set_groups(Config.TLS_GROUPS)
+            return True
+        except ssl.SSLError as e:
+            print(f"Warning: Could not configure PQC TLS groups ({Config.TLS_GROUPS}): {e}")
+    return False
 
 
 def _get_lockout_payload(client_ip: str, now: Optional[float] = None) -> dict:
@@ -1638,6 +1652,10 @@ if __name__ == '__main__':
     async def _serve():
         loop = asyncio.get_running_loop()
         loop.set_exception_handler(_custom_asyncio_exception_handler)
+        if use_https:
+            uvicorn_config.load()
+            if uvicorn_config.ssl is not None:
+                _configure_pqc_ssl_context(uvicorn_config.ssl)
         await server.serve()
 
     try:

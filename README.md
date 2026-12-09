@@ -19,6 +19,7 @@ Portus is a self-hosted, local-network file sharing server built with **FastAPI*
 - [iOS / iPadOS Setup](#ios--ipados-setup)
 - [Supported File Types](#supported-file-types)
 - [Security Overview](#security-overview)
+- [Verifying Post-Quantum TLS](#verifying-post-quantum-tls)
 - [Configuration Reference](#configuration-reference)
 - [Platform Notes](#platform-notes)
 - [License](#license)
@@ -27,7 +28,7 @@ Portus is a self-hosted, local-network file sharing server built with **FastAPI*
 
 ## Features
 
-- **HTTPS out of the box** — Generates a private Root CA and a signed server certificate using modern Elliptic Curve Cryptography (ECC SECP384R1) via the `cryptography` library. No third-party CA required.
+- **Post-Quantum HTTPS out of the box** — Generates a private Root CA and a signed server certificate using Elliptic Curve Cryptography (ECDSA `SECP384R1`) via the `cryptography` library for universal browser and iOS trust compatibility, paired with hybrid post-quantum TLS 1.3 key exchange (`X25519MLKEM768`, with classical fallback) via OpenSSL 3.5+. No third-party CA required.
 - **mDNS service discovery** — Registers itself on your LAN via Zeroconf so devices can reach it at `https://portus.local:6080` without configuring DNS.
 - **PIN authentication** — Simple numeric PIN login loaded from a local `secrets.env` file, supporting `Enter`-key submission and screen reader announcements. Includes progressive IP-based brute-force lockouts with a live `MM:SS` countdown and automatic recovery, timing-attack mitigation, and inactivity-based session expiry with an advance warning prompt.
 - **Resumable chunked uploads** — Large files are transferred in sequential 3 MB chunks with a server-side SHA-256 integrity check on every upload. No file size limit for uploads, protected by memory-safe stream consumption.
@@ -68,7 +69,7 @@ Portus/
 
 ## Requirements
 
-- Python 3.15.2
+- Python 3.15.2 (with OpenSSL 3.5+ for hybrid post-quantum TLS 1.3)
 - pip
 
 Dependencies (installed via `requirements.txt`):
@@ -79,12 +80,12 @@ Dependencies (installed via `requirements.txt`):
 | uvicorn | 0.41.0 |
 | starlette | 0.52.1 |
 | itsdangerous | 2.2.0 |
-| cryptography | 46.0.5 |
+| cryptography | 51.0.1 |
 | python-multipart | 0.0.22 |
 | aiofiles | 25.1.0 |
 | Werkzeug | 3.1.5 |
 | python-dotenv | 1.2.1 |
-| pyOpenSSL | 25.3.0 |
+| pyOpenSSL | 26.5.1 |
 | zeroconf | 0.148.0 |
 | httpx | 0.29.0 |
 
@@ -217,7 +218,7 @@ Portus accepts uploads for the following file categories:
 
 | Mechanism | Detail |
 |---|---|
-| Transport security | TLS via self-signed ECC (SECP384R1) certificate chain |
+| Transport security | TLS 1.3 with hybrid post-quantum key exchange (`X25519MLKEM768`) and classical fallback (`X25519`, `secp256r1`, `secp384r1`), authenticated by a self-signed ECDSA (`SECP384R1`) certificate chain |
 | Authentication | Numeric PIN loaded from `secrets.env`, protected by constant-time comparison and progressive IP-based lockouts with live countdown recovery |
 | Session management | Server-side sessions with a preset inactivity timeout limit; session secret regenerated on every restart |
 | File path validation | Strict boundary enforcement via `os.path.commonpath` to prevent directory traversal |
@@ -232,6 +233,48 @@ Portus accepts uploads for the following file categories:
 
 ---
 
+## Verifying Post-Quantum TLS
+
+With your virtual environment activated, you can verify that your Python/OpenSSL runtime supports `X25519MLKEM768` and that a live Portus server negotiates it over TLS 1.3.
+
+### 1. Check runtime versions and ML-KEM availability (Windows / macOS / Linux)
+
+```bash
+python -c "import sys, ssl, cryptography, OpenSSL; print(sys.version); print(ssl.OPENSSL_VERSION); print('cryptography:', cryptography.__version__, 'pyOpenSSL:', OpenSSL.__version__)"
+python -c "import ssl; ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); print([g for g in ctx.get_groups() if 'MLKEM' in g])"
+```
+
+Expected output includes `OpenSSL 3.5.x`, `cryptography: 51.0.1`, `pyOpenSSL: 26.5.1`, and `'X25519MLKEM768'` in the ML-KEM list.
+
+### 2. Verify live TLS 1.3 hybrid key exchange and classical fallback
+
+While `python Portus.py` is running in HTTPS mode, run these checks in a second terminal (with the virtual environment activated):
+
+**Windows / macOS / Linux (Python):**
+```bash
+# Verify hybrid post-quantum negotiation (expected: TLSv1.3 X25519MLKEM768)
+python -c "import ssl, socket; ctx = ssl._create_unverified_context(); ctx.set_groups('X25519MLKEM768:X25519:secp256r1:secp384r1'); s = ctx.wrap_socket(socket.create_connection(('127.0.0.1', 6080)), server_hostname='portus.local'); print(s.version(), s.group()); s.close()"
+
+# Verify classical fallback for older LAN clients (expected: TLSv1.3 x25519)
+python -c "import ssl, socket; ctx = ssl._create_unverified_context(); ctx.set_groups('X25519'); s = ctx.wrap_socket(socket.create_connection(('127.0.0.1', 6080)), server_hostname='portus.local'); print(s.version(), s.group()); s.close()"
+```
+
+**Optional — OpenSSL 3.5+ CLI (if `openssl` is installed on your PATH):**
+
+*macOS / Linux:*
+```bash
+openssl s_client -connect 127.0.0.1:6080 -groups X25519MLKEM768 -brief </dev/null
+openssl s_client -connect 127.0.0.1:6080 -groups X25519 -brief </dev/null
+```
+
+*Windows (PowerShell):*
+```powershell
+"" | openssl s_client -connect 127.0.0.1:6080 -groups X25519MLKEM768 -brief
+"" | openssl s_client -connect 127.0.0.1:6080 -groups X25519 -brief
+```
+
+---
+
 ## Configuration Reference
 
 All constants are defined in the `Config` class in `Portus.py` and the `CertConfig` class in `Portus_SSL_genny.py`. Common values you may want to adjust:
@@ -239,6 +282,7 @@ All constants are defined in the `Config` class in `Portus.py` and the `CertConf
 | Setting | Default | Description |
 |---|---|---|
 | `Config.PORT` | `6080` | Port the server listens on |
+| `Config.TLS_GROUPS` | `X25519MLKEM768:X25519:secp256r1:secp384r1` | Preferred TLS key-exchange groups (hybrid PQC first, with classical fallback) |
 | `Config.SESSION_TIMEOUT_MINUTES` | `32` | Inactivity timeout before session expiry |
 | `Config.MAX_CONCURRENT_UPLOADS` | `3` | Max simultaneous uploads |
 | `Config.UPLOAD_CHUNK_SIZE` | `3 MB` | Chunk size for streaming uploads |

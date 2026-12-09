@@ -6,8 +6,10 @@ This script generates:
   A server certificate signed by the Root CA
   An iOS .mobileconfig profile containing the Root CA
 
-All certificates are configured for mDNS (portus.local domain)
-Modernized to use ECDSA (SECP384R1) for robust cryptographic agility and performance.
+All certificates are configured for mDNS (portus.local domain).
+Uses ECDSA (SECP384R1) for X.509 certificate authentication to ensure universal
+browser and iOS/iPadOS .mobileconfig trust compatibility, paired with hybrid
+post-quantum TLS 1.3 key exchange (X25519MLKEM768) configured in Portus.py.
 """
 
 # Standard library imports
@@ -138,9 +140,9 @@ def generate_root_ca() -> Tuple:
     """
     print("")
     print("-" * 50)
-    print("Generating Root CA private key (ECDSA SECP384R1).")
+    print("Generating Root CA private key (ECDSA SECP384R1 certificate auth).")
     
-    # Generate ECC private key for better performance and cryptographic agility
+    # Generate ECDSA P-384 private key for X.509 certificate signing/trust compatibility
     root_key = ec.generate_private_key(
         ec.SECP384R1(),
         backend=default_backend()
@@ -224,7 +226,7 @@ def generate_root_ca() -> Tuple:
 
 def generate_server_cert(root_key, root_cert) -> Tuple:
     """
-    Generates a server certificate signed by the Root CA using ECDSA.
+    Generates a server certificate signed by the Root CA using ECDSA (SECP384R1).
     Args:
         root_key: Root CA private key
         root_cert: Root CA certificate 
@@ -232,9 +234,9 @@ def generate_server_cert(root_key, root_cert) -> Tuple:
         A tuple of (server_private_key, server_certificate)
     """
     print("-" * 50)
-    print("Generating server key and certificate signed by Root CA (ECDSA SECP384R1).")
+    print("Generating server key and certificate signed by Root CA (ECDSA SECP384R1 certificate auth).")
     
-    # Generate server ECC private key
+    # Generate server ECDSA P-384 private key for TLS server authentication
     server_key = ec.generate_private_key(
         ec.SECP384R1(),
         backend=default_backend()
@@ -260,7 +262,7 @@ def generate_server_cert(root_key, root_cert) -> Tuple:
         x509.SubjectAlternativeName(san_list),
         critical=False
     )
-    # Note: ECC uses digital_signature (key_encipherment is typically for RSA)
+    # Note: ECDSA server certificates use digital_signature (key_encipherment is for RSA)
     builder = builder.add_extension(
         x509.KeyUsage(
             digital_signature=True,
@@ -417,6 +419,8 @@ def _print_summary() -> None:
     print("    enable full trust for the Portus Root CA.")
     print("  • Keep root_key.pem private and secure.\n")
     
+    print("  • Certificate authentication: ECDSA (SECP384R1) for browser & iOS trust compatibility.")
+    print("  • Transport key exchange: Hybrid post-quantum TLS 1.3 (X25519MLKEM768) in Portus.py.\n")
     print(f"  • Certificates are valid for {CertConfig.VALIDITY_DAYS} days from the date of creation.\n")
     print(f"  • Certificates configured for mDNS domain: {CertConfig.MDNS_DOMAIN}")
     print(f"\n  • Run 'python Portus.py' next.")
