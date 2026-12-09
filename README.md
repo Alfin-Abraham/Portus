@@ -28,7 +28,7 @@ Portus is a self-hosted, local-network file sharing server built with **FastAPI*
 
 ## Features
 
-- **Post-Quantum HTTPS out of the box** — Generates a private Root CA and a signed server certificate using Elliptic Curve Cryptography (ECDSA `SECP384R1`) via the `cryptography` library for universal browser and iOS trust compatibility, paired with hybrid post-quantum TLS 1.3 key exchange (`X25519MLKEM768`, with classical fallback) via OpenSSL 3.5+. No third-party CA required.
+- **Post-Quantum HTTPS out of the box** — Generates a private Root CA (restricted to `.local` domains via RFC 5280 `NameConstraints`) and a signed server certificate using Elliptic Curve Cryptography (ECDSA `SECP384R1`) via the `cryptography` library for universal browser and iOS trust compatibility, paired with hybrid post-quantum TLS 1.3 key exchange (`X25519MLKEM768`, with classical fallback) via OpenSSL 3.5+. No third-party CA required.
 - **mDNS service discovery** — Registers itself on your LAN via Zeroconf so devices can reach it at `https://portus.local:6080` without configuring DNS.
 - **PIN authentication** — Simple numeric PIN login loaded from a local `secrets.env` file, supporting `Enter`-key submission and screen reader announcements. Includes progressive IP-based brute-force lockouts with a live `MM:SS` countdown and automatic recovery, timing-attack mitigation, and inactivity-based session expiry with an advance warning prompt.
 - **Resumable chunked uploads** — Large files are transferred in sequential 3 MB chunks with a server-side SHA-256 integrity check on every upload. No file size limit for uploads, protected by memory-safe stream consumption.
@@ -57,7 +57,7 @@ Portus/
 ├── Portus_Dock/            # Auto-created — shared files are stored here
 │   └── .uploads/           # Auto-created — temporary chunks during upload
 └── Portus_Certificates/    # Auto-created by Portus_SSL_genny.py
-    ├── root_key.pem        # Root CA private key  ⚠ keep private
+    ├── root_key.pem        # Root CA private key  ⚠ move offline or delete after signing
     ├── root_cert.pem       # Root CA certificate (PEM)
     ├── root_cert.cer       # Root CA certificate (DER) — for manual installs
     ├── server_key.pem      # Server private key   ⚠ keep private
@@ -137,9 +137,9 @@ HTTPS is strongly recommended, especially for iOS devices which block non-HTTPS 
 python Portus_SSL_genny.py
 ```
 
-This will generate all certificate files inside `Portus_Certificates/` and produce a `root_ca.mobileconfig` profile for iOS trust installation. Certificates are valid for **397 days** from the date of creation.
+This will generate all certificate files inside `Portus_Certificates/` and produce a `root_ca.mobileconfig` profile for iOS trust installation. Certificates are valid for **397 days** from the date of creation, and the Root CA embeds critical RFC 5280 `NameConstraints` restricting issuance strictly to `.local` DNS names (with all IPv4/IPv6 addresses excluded).
 
-> **Keep `root_key.pem` and `server_key.pem` private.** These files are not required by clients and should never be shared.
+> **Hardening tip — move offline or delete `root_key.pem`:** `Portus.py` only needs `server_cert.pem` and `server_key.pem` at runtime, and new client devices only need the public `root_ca.mobileconfig` or `root_cert.cer`. Moving `Portus_Certificates/root_key.pem` to offline storage (or deleting it) after certificate generation eliminates the risk of anyone using your Root CA key to sign new certificates. Keep `server_key.pem` private and never share it.
 
 ### 5. Run the server
 
@@ -187,6 +187,8 @@ To trust the Portus Root CA on an iPhone or iPad and remove the certificate warn
 3. Go to **Settings → General → About → Certificate Trust Settings**.
 4. Enable **full trust** for the **Portus Root CA**.
 
+> **About the iOS trust warning:** iOS always displays a generic warning when enabling full trust for any private Root CA. Because `Portus Root CA` is generated locally on your own machine, restricted to `.local` domains via RFC 5280 `NameConstraints`, and its private key (`root_key.pem`) can be moved offline or deleted immediately after signing, it cannot be used to intercept public internet traffic.
+
 After completing these steps, Safari and other browsers will trust the Portus server certificate without warnings.
 
 ---
@@ -218,6 +220,7 @@ Portus accepts uploads for the following file categories:
 | Mechanism | Detail |
 |---|---|
 | Transport security | TLS 1.3 with hybrid post-quantum key exchange (`X25519MLKEM768`) and classical fallback (`X25519`, `secp256r1`, `secp384r1`), authenticated by a self-signed ECDSA (`SECP384R1`) certificate chain |
+| Root CA scoping | Critical RFC 5280 `NameConstraints` restrict the Root CA strictly to `.local` DNS names and exclude all IPv4/IPv6 addresses; `root_key.pem` can be moved offline or deleted after signing |
 | Authentication | Numeric PIN loaded from `secrets.env`, protected by constant-time comparison and progressive IP-based lockouts with live countdown recovery |
 | Session management | Server-side sessions with a preset inactivity timeout limit; session secret regenerated on every restart |
 | File path validation | Strict boundary enforcement via `os.path.commonpath` to prevent directory traversal |

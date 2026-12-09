@@ -2,7 +2,7 @@
 SSL Certificate Generator for Portus LAN File Sharing
 
 This script generates:
-  A Root CA (Certificate Authority) 
+  A Root CA (Certificate Authority)
   A server certificate signed by the Root CA
   An iOS .mobileconfig profile containing the Root CA
 
@@ -13,19 +13,21 @@ post-quantum TLS 1.3 key exchange (X25519MLKEM768) configured in Portus.py.
 """
 
 # Standard library imports
+import ipaddress
 import os
+import plistlib
 import socket
 import uuid
-import plistlib
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Tuple
 
 # Third-party imports
 from cryptography import x509
-from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
+from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.backends import default_backend
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
 
 # ----------------------------------
 # CONFIGURATION
@@ -33,7 +35,7 @@ from cryptography.hazmat.backends import default_backend
 
 class CertConfig:
     """Certificate generation configuration."""
-    
+
     # Validity
     VALIDITY_DAYS = 397
 
@@ -63,6 +65,7 @@ class CertConfig:
 # ----------------------------------
 
 def now_utc() -> datetime:
+    """Returns the current UTC datetime."""
     return datetime.now(timezone.utc)
 
 
@@ -88,7 +91,8 @@ def write_bytes(path: str, data: bytes) -> None:
 
 
 def ensure_output_dir() -> None:
-   os.makedirs(CertConfig.OUT_DIR, exist_ok=True)
+    """Ensures the certificate output directory exists."""
+    os.makedirs(CertConfig.OUT_DIR, exist_ok=True)
 
 
 # ----------------------------------
@@ -118,17 +122,18 @@ def _build_server_subject() -> x509.Name:
 
 
 def _build_san_list() -> list:
-    """Builds Subject Alternative Names for the server certificate."""
+    """Builds Subject Alternative Names for the server certificate (strictly .local)."""
     san_list = [
         x509.DNSName(CertConfig.MDNS_DOMAIN),
-        x509.DNSName(CertConfig.SERVER_COMMON_NAME)
     ]
 
-    # Add system hostname if available
+    # Add system hostname (.local only, to satisfy Root CA NameConstraints)
     hostname = detect_hostname()
     if hostname:
-        san_list.append(x509.DNSName(hostname))
-        san_list.append(x509.DNSName(f"{hostname}.local"))
+        base_host = hostname.split(".")[0].lower()
+        local_host = f"{base_host}.local"
+        if base_host and local_host != CertConfig.MDNS_DOMAIN.lower():
+            san_list.append(x509.DNSName(local_host))
 
     return san_list
 
@@ -136,12 +141,14 @@ def _build_san_list() -> list:
 def generate_root_ca() -> Tuple:
     """
     Generates a Root CA certificate and private key using ECDSA (SECP384R1).
-    Returns: a tuple of (private_key, certificate)
+    Applies RFC 5280 NameConstraints restricting issuance to .local DNS names
+    and excluding all IPv4/IPv6 addresses.
+    Returns: a tuple of (root_key, root_cert)
     """
     print("")
     print("-" * 50)
     print("Generating Root CA private key (ECDSA SECP384R1 certificate auth).")
-    
+
     # Generate ECDSA P-384 private key for X.509 certificate signing/trust compatibility
     root_key = ec.generate_private_key(
         ec.SECP384R1(),
@@ -152,7 +159,7 @@ def generate_root_ca() -> Tuple:
     not_before = now_utc() - timedelta(days=1)
     not_after = now_utc() + timedelta(days=CertConfig.VALIDITY_DAYS)
 
-    # Build certificate
+    # Build self-signed Root CA certificate
     builder = x509.CertificateBuilder()
     builder = builder.subject_name(subject)
     builder = builder.issuer_name(issuer)
@@ -180,27 +187,34 @@ def generate_root_ca() -> Tuple:
         ),
         critical=True
     )
-
-    # Add key identifiers
-    ski = x509.SubjectKeyIdentifier.from_public_key(root_key.public_key())
-    builder = builder.add_extension(ski, critical=False)
+    # Restrict Root CA to .local DNS names only and exclude all IPv4/IPv6 addresses (RFC 5280)
     builder = builder.add_extension(
-        x509.AuthorityKeyIdentifier(
-            key_identifier=ski.digest,
-            authority_cert_issuer=None,
-            authority_cert_serial_number=None
+        x509.NameConstraints(
+            permitted_subtrees=[
+                x509.DNSName("local"),
+            ],
+            excluded_subtrees=[
+                x509.IPAddress(ipaddress.IPv4Network("0.0.0.0/0")),
+                x509.IPAddress(ipaddress.IPv6Network("::/0")),
+            ],
         ),
-        critical=False
+        critical=True
     )
 
-    # Sign the certificate
+    # Add Root CA key identifiers
+    ski = x509.SubjectKeyIdentifier.from_public_key(root_key.public_key())
+    builder = builder.add_extension(ski, critical=False)
+    aki = x509.AuthorityKeyIdentifier.from_issuer_subject_key_identifier(ski)
+    builder = builder.add_extension(aki, critical=False)
+
+    # Self-sign the Root CA certificate
     root_cert = builder.sign(
         private_key=root_key,
         algorithm=hashes.SHA384(),
         backend=default_backend()
     )
 
-    # Export certificates and key
+    # Export Root CA key (PEM) and certificate (PEM + DER)
     write_bytes(
         CertConfig.OUT_ROOT_KEY,
         root_key.private_bytes(
@@ -218,37 +232,29 @@ def generate_root_ca() -> Tuple:
         root_cert.public_bytes(serialization.Encoding.DER)
     )
 
-    print("Root CA created.")
-    print("-" * 50)
-    print("")
+    print("Root CA certificate created.\n")
     return root_key, root_cert
 
 
 def generate_server_cert(root_key, root_cert) -> Tuple:
     """
-    Generates a server certificate signed by the Root CA using ECDSA (SECP384R1).
-    Args:
-        root_key: Root CA private key
-        root_cert: Root CA certificate 
-    Returns:
-        A tuple of (server_private_key, server_certificate)
+    Generates a server certificate and private key using ECDSA (SECP384R1),
+    signed by the Portus Root CA with strictly .local SANs.
+    Returns: a tuple of (server_key, server_cert)
     """
     print("-" * 50)
-    print("Generating server key and certificate signed by Root CA (ECDSA SECP384R1 certificate auth).")
-    
-    # Generate server ECDSA P-384 private key for TLS server authentication
+    print("Generating Server private key (ECDSA SECP384R1 certificate auth).")
+
     server_key = ec.generate_private_key(
         ec.SECP384R1(),
         backend=default_backend()
     )
 
     subject = _build_server_subject()
-    san_list = _build_san_list()
-    
     not_before = now_utc() - timedelta(days=1)
     not_after = now_utc() + timedelta(days=CertConfig.VALIDITY_DAYS)
 
-    # Build certificate
+    # Build server certificate
     builder = x509.CertificateBuilder()
     builder = builder.subject_name(subject)
     builder = builder.issuer_name(root_cert.subject)
@@ -257,12 +263,15 @@ def generate_server_cert(root_key, root_cert) -> Tuple:
     builder = builder.not_valid_before(not_before)
     builder = builder.not_valid_after(not_after)
 
-    # Add extensions
+    # Add server extensions
     builder = builder.add_extension(
-        x509.SubjectAlternativeName(san_list),
+        x509.SubjectAlternativeName(_build_san_list()),
         critical=False
     )
-    # Note: ECDSA server certificates use digital_signature (key_encipherment is for RSA)
+    builder = builder.add_extension(
+        x509.BasicConstraints(ca=False, path_length=None),
+        critical=True
+    )
     builder = builder.add_extension(
         x509.KeyUsage(
             digital_signature=True,
@@ -286,7 +295,7 @@ def generate_server_cert(root_key, root_cert) -> Tuple:
     ski = x509.SubjectKeyIdentifier.from_public_key(server_key.public_key())
     builder = builder.add_extension(ski, critical=False)
 
-    # Compute Authority Key Identifier from root cert
+    # Compute Authority Key Identifier from Root CA cert
     try:
         root_ski_ext = root_cert.extensions.get_extension_for_class(
             x509.SubjectKeyIdentifier
@@ -307,14 +316,14 @@ def generate_server_cert(root_key, root_cert) -> Tuple:
         )
     builder = builder.add_extension(aki, critical=False)
 
-    # Sign the certificate
+    # Sign the server certificate with Root CA private key
     server_cert = builder.sign(
         private_key=root_key,
         algorithm=hashes.SHA384(),
         backend=default_backend()
     )
 
-    # Export key and certificate
+    # Export server key and certificate
     write_bytes(
         CertConfig.OUT_SERVER_KEY,
         server_key.private_bytes(
@@ -332,8 +341,12 @@ def generate_server_cert(root_key, root_cert) -> Tuple:
     return server_key, server_cert
 
 
-def create_mobileconfig_from_der(der_bytes: bytes,out_path: str,display_name: str = "Portus LAN Root CA") -> None:
-    """ Creates an iOS .mobileconfig profile embedding the DER root certificate."""
+def create_mobileconfig_from_der(
+    der_bytes: bytes,
+    out_path: str,
+    display_name: str = "Portus LAN Root CA"
+) -> None:
+    """Creates an iOS .mobileconfig profile embedding the DER root certificate."""
     print("Creating a .mobileconfig profile embedding the root certificate for iOS/iPadOS.")
     profile_uuid = str(uuid.uuid4())
     cert_payload_uuid = str(uuid.uuid4())
@@ -417,8 +430,9 @@ def _print_summary() -> None:
     print("  • In iOS: Follow the prompts to install the profile.")
     print("  • Then go to, Settings → General → About → Certificate Trust Settings,")
     print("    enable full trust for the Portus Root CA.")
-    print("  • Keep root_key.pem private and secure.\n")
-    
+    print("  • Root CA NameConstraints: restricted to .local DNS names (IP certs excluded).")
+    print("  • Move offline or delete root_key.pem after signing to eliminate Root CA key-leak risk.\n")
+
     print("  • Certificate authentication: ECDSA (SECP384R1) for browser & iOS trust compatibility.")
     print("  • Transport key exchange: Hybrid post-quantum TLS 1.3 (X25519MLKEM768) in Portus.py.\n")
     print(f"  • Certificates are valid for {CertConfig.VALIDITY_DAYS} days from the date of creation.\n")
